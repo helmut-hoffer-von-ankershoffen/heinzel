@@ -72,6 +72,14 @@ def faces(folder: Path) -> Path:
 def source(main: Path) -> str:
     """The widgets without their @main, with what only WidgetKit can set replaced, then the gallery."""
     widgets = (ROOT / "apple/Widgets/HeinzelWidgets.swift").read_text(encoding="utf-8")
+    # Record the actual SwiftUI accessibility arguments on each rendered Write card, including private branches.
+    start, end = widgets.index("private struct WritePromptWidgetView:"), widgets.index("private struct WidgetLauncher:")
+    write = (
+        widgets[start:end]
+        .replace(".accessibilityLabel(", ".probeLabel(")
+        .replace(".accessibilityValue(", ".probeValue(")
+    )
+    widgets = widgets[:start] + write + widgets[end:]
     for old, new in (
         ("@main\nstruct HeinzelWidgets: WidgetBundle", "struct HeinzelWidgets: WidgetBundle"),
         ("        MeetingLiveActivity()\n        WorkLiveActivity()\n", ""),

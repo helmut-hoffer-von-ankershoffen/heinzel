@@ -15,7 +15,7 @@ final class NotificationService: UNNotificationServiceExtension {
         let content = Self.content(for: request.content)
         // What is worth a notice is news for the cards too: a Heinzel asks, or is done. They ask hz themselves.
         if content !== request.content {
-            for kind in ["HeinzelActivity", "HeinzelPinned", "HeinzelRoster", "HeinzelMusicChat"] {
+            for kind in ["HeinzelActivity", "HeinzelPinned", "HeinzelRoster", "HeinzelMusicChat", "HeinzelWritePrompt"] {
                 WidgetCenter.shared.reloadTimelines(ofKind: kind)
             }
         }

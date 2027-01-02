@@ -16,6 +16,7 @@ from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._job_records import SAVED, STARTED
 from heinzel.modules.heinzel._own_deeds import Clean
+from heinzel.modules.heinzel._picture_destination import may_read_picture
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.system.claude._account_list import Connector, connectors_of
 from heinzel.services.core._identity import Principal
@@ -193,6 +194,13 @@ def ask_allowed(evidence, _world):
 
 
 GATES = [
+    Gate(
+        function=may_read_picture,
+        ask=lambda evidence, _world: may_read_picture(evidence.get("expected"), evidence.get("selected")),
+        good=lambda: Case(expected="v1-" + "a" * 64, selected="v1-" + "a" * 64),
+        parts=[("expected",), ("selected",)],
+        also={"the destination changed after upload": (("selected",), "v1-" + "b" * 64)},
+    ),
     Gate(
         function=Connector.allowed,
         ask=ask_allowed,

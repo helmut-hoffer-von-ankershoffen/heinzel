@@ -884,6 +884,37 @@ describe("personal conversation links", () => {
     expect(screen.queryByText(/first recorded result/)).not.toBeInTheDocument();
   });
 
+  it("tells the phone only the accepted turn ids, even when the Live Activity fails", async ({ onTestFinished }) => {
+    const checkTurn = vi.fn().mockRejectedValue(new Error("No activity"));
+    vi.stubGlobal("heinzelDesktop", { mobileWorkspace: true, checkTurn });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    let id = "";
+    mockApi({
+      ...shell,
+      "/api/heinzel/session": snapshot,
+      "/api/heinzel/chat": async (request: Request) => {
+        expect(checkTurn).not.toHaveBeenCalled();
+        id = (await request.json()).request_id;
+        return { session_id: sessionId, request_id: id, disposition: "queued", inbox_position: 1 };
+      },
+      "/api/heinzel/answer-chat": () => {
+        expect(checkTurn.mock.calls).toEqual([[sessionId, id]]);
+        return { session_id: sessionId, request_id: id, message: { id: "answer", seq: 3, role: "assistant" } };
+      },
+    });
+    expect(queueDurableSend(sessionId, "A private request", "typed")).toBe("queued");
+    renderAt(`/heinzel?chat=${sessionId}`);
+    await waitFor(() =>
+      expect(checkTurn.mock.calls).toEqual([
+        [sessionId, id],
+        [sessionId, id],
+      ]),
+    );
+    expect(id).toBeTruthy();
+  });
+
   it("sends a Shortcut's or link's text at once, exactly once (ADR 0170)", async () => {
     const accepted: Array<{ message: string; request_id: string }> = [];
     mockApi({

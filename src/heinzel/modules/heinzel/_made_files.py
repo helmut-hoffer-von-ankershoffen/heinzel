@@ -166,6 +166,17 @@ class MadeThings(ThingJournal):
             self._write(writer, CAME, said, {"file": about.file}, turn=turn)
         return about
 
+    def for_work(self, thing: Thing) -> bytes:
+        """Bytes for a tool that can leave copies in shared folders.
+
+        Raises:
+            HeinzelError: If a copy would lose its AI destination.
+        """
+        if thing.expected_goes_to is not None or thing.expected_destination_id is not None:
+            msg = "This picture is shared only with its named AI and cannot be copied to a shared folder."
+            raise HeinzelError(msg)
+        return self.whole(thing)
+
     def whole(self, thing: Thing) -> bytes:
         """The file as it came, or as it was made.
 

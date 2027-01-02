@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._job_operations",
+    "heinzel.modules.heinzel._picture_destination",
     "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._thing_fence",
@@ -28,6 +29,14 @@ from pydantic import Field, JsonValue
 from heinzel import CurrentUser, HeinzelError, Kernel, Module
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._job_operations import owner_only
+from heinzel.modules.heinzel._picture_destination import (
+    CLAUDE_FILES,
+    UNKNOWN,
+    DestinationId,
+    ExpectedDestination,
+    PictureDestination,
+    may_read_picture,
+)
 from heinzel.modules.heinzel._repository_copy import can_be_copied
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
@@ -65,8 +74,6 @@ _TEXTS: Final = (
 )
 _OFF: Final = "Files in a chat are switched off; you switch them on in Settings, Heinzels"
 _NOT_A_MAC: Final = "hz can open photos and PDFs only on a Mac so far; texts and tables work here"
-_CLAUDE: Final = "Claude"
-"""Who gets what goes to Claude Code."""
 _NO_AI: Final = "No AI works here now, so nobody would look at it. Settings, AI access shows what is missing."
 
 
@@ -107,14 +114,14 @@ def _with_preview(files: ThingJournal, thing: Thing) -> Added:
         return added(thing)  # its text can be read, and only the small picture of it is missing
 
 
-def _company(chat: UserChatService, session: str) -> tuple[str, str]:
+def _company(chat: UserChatService, session: str) -> "tuple[PictureDestination, str]":
     """The company whose AI answers in this chat now, or why none does."""
     try:
         if (plugin := chat.plugin_selected(session)) is not None:
-            return plugin.source.goes_to or plugin.source.name, ""
-        return (_CLAUDE, "") if chat.claude_level(session) is not None else ("", _NO_AI)
+            return plugin.destination, ""
+        return (CLAUDE_FILES, "") if chat.claude_level(session) is not None else (UNKNOWN, _NO_AI)
     except HeinzelError as exc:
-        return "", str(exc)
+        return UNKNOWN, str(exc)
 
 
 def _whole(content: str) -> bytes:
@@ -172,7 +179,7 @@ def register_thing_operations(module: Module) -> None:
     def adding(current: CurrentUser, chat: UserChatService, session_id: Identity) -> Adding:
         """Say what can be added to this chat now: which files, how large, and which AI company reads them."""
         _person_only(current)
-        goes_to, why = _company(chat, session_id) if switched_on() else ("", _OFF)
+        destination, why = _company(chat, session_id) if switched_on() else (UNKNOWN, _OFF)
         return Adding(
             pictures=not why and can_open(),
             pictures_why=why or ("" if can_open() else _NOT_A_MAC),
@@ -182,24 +189,39 @@ def register_thing_operations(module: Module) -> None:
             most_files=AT_ONCE,
             accept=[*(_PICTURES if can_open() else ()), *(["application/pdf"] if can_open() else []), "text/plain"],
             endings=[*([".jpg", ".jpeg", ".png", ".webp", ".pdf"] if can_open() else []), *_TEXTS.split()],
-            goes_to=goes_to,
+            goes_to=destination.label,
+            binds_goes_to=bool(destination.id),
+            destination_id=destination.id or None,
             machine=machine(),
         )
 
     @module.operation(
         private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", request_body_limit=_BODY
     )
-    def file_add(
+    def file_add(  # noqa: PLR0913, PLR0917 - the upload and its optional destination
         current: CurrentUser,
         service: SessionCrud,
+        chat: UserChatService,
         session_id: Identity,
         name: Annotated[str, Field(min_length=1, max_length=300, description="What the file is called.")],
         content: Annotated[str, Field(max_length=_ENCODED, description="The file in base64.")],
+        expected_goes_to: ExpectedDestination = None,
+        expected_destination_id: DestinationId = None,
     ) -> Added:
-        """Add one file or photo to the next message of this chat; the AI gets it when you send."""
+        """Add one file or photo to the next message of this chat; the AI gets it when you send.
+
+        Raises:
+            HeinzelError: If the recipient the person chose is missing or has changed.
+        """
         files = _mine(current, service, session_id)
+        destination = None
+        if expected_goes_to is not None or expected_destination_id is not None:
+            destination, _ = _company(chat, session_id)
+            if destination.label != expected_goes_to or not may_read_picture(expected_destination_id, destination.id):
+                msg = "The AI destination changed or could not be verified. Choose the picture again."
+                raise HeinzelError(msg)
         files.tidy()
-        return _with_preview(files, files.take(_whole(content), name, "chat"))
+        return _with_preview(files, files.take(_whole(content), name, "chat", destination=destination))
 
     @module.job(schedule="23 */6 * * *", name="files-tidy", timeout="5m")
     def files_tidy(service: SessionCrud) -> JsonValue:

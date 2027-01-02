@@ -104,19 +104,19 @@ function Name({
   );
 }
 
-export function Head({
-  snapshot,
-  jobs,
-  activity,
-  mood,
-  heading,
-}: {
+type HeadProps = {
   snapshot: Snapshot;
   jobs: HeinzelJobs | undefined;
   activity: Activity | undefined;
   mood: HeinzelMood | null | undefined;
   heading: RefObject<HTMLHeadingElement | null>;
-}) {
+};
+
+export function Head(props: HeadProps) {
+  return <SessionHead key={props.snapshot.session_id} {...props} />;
+}
+
+function SessionHead({ snapshot, jobs, activity, mood, heading }: HeadProps) {
   const { session_id: sessionId } = snapshot;
   const profile = useProfile(snapshot);
   const [part, setPart] = useState<PartId | null>(null);

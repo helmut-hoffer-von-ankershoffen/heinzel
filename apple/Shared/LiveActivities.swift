@@ -40,7 +40,7 @@ struct MeetingContent: Codable, Equatable, Sendable {
 }
 
 struct WorkContent: Codable, Equatable, Sendable {
-    enum Phase: String, Codable, Sendable { case working, done, waiting }
+    enum Phase: String, Codable, Sendable { case received, working, done, waiting }
 
     let name: String
     /// The chat of the Heinzel shown, where a tap goes.
@@ -50,6 +50,203 @@ struct WorkContent: Codable, Equatable, Sendable {
     let since: Double
     let phase: Phase
     var result: String? = nil
+    /// Once the app leaves the screen this is a dated observation, never a running clock.
+    var observedAt: Double? = nil
+    /// Only the random ticket goes into a local activity's URL. The pairing and chat stay in the sealed state.
+    struct Receipt: Codable, Equatable, Sendable {
+        let ticket: UUID
+        let workspace: String
+        let activation: String
+        let checked: Date
+        let expires: Date
+        let waitingUntil: Date?
+    }
+    var receipt: Receipt? = nil
+
+    /// A verified local turn can predate the first catalog row. A new sign-in at the same address cannot
+    /// inherit its authority. Both a cold restore and a tap recheck this against the current pairing.
+    func destination(ticket: UUID, workspace: String, activation: String, now: Date) -> NativeRoute? {
+        guard let receipt, receipt.ticket == ticket, receipt.workspace == workspace,
+              !activation.isEmpty, receipt.activation == activation,
+              receipt.checked <= now, now < receipt.expires, receipt.expires.timeIntervalSince(receipt.checked) <= WorkWatch.freshness,
+              phase != .done, phase != .waiting || (receipt.waitingUntil ?? .distantPast) > now,
+              let session, let url = NativeRoute.chatLink(workspace: workspace, id: session) else { return nil }
+        return NativeRoute(url: url)
+    }
+}
+
+/// Two distinct, recent reads of the signed-in workspace. The sessions list has no turn start time, so elapsed
+/// time starts at the first positive observation. A schedule can be "proposed" even while its chat is working.
+struct WorkWatch {
+    struct Row {
+        let id: String
+        let state: String
+        let activity: String?
+
+        func shows(_ value: String) -> Bool {
+            NativeRoute.isSessionID(id) && ["proposed", "awake", "waiting", "asleep"].contains(state) && activity == value
+        }
+    }
+
+    static let minimum: TimeInterval = 20
+    static let freshness: TimeInterval = 90
+    static let waitingGrace: TimeInterval = 15 * 60
+
+    private var workspace: String?
+    private var first = [String: Date]()
+    private var last: Date?
+    private var dismissed = false
+    private(set) var shown: WorkContent?
+    private var request: String?
+
+    mutating func restore(_ content: WorkContent, workspace: String, activation: String, now: Date) -> Bool {
+        guard let receipt = content.receipt, let id = content.session,
+              content.destination(ticket: receipt.ticket, workspace: workspace, activation: activation, now: now) != nil
+        else { return false }
+        self = Self()
+        self.workspace = workspace
+        last = receipt.checked
+        if content.phase == .working { first[id] = Date(timeIntervalSince1970: content.since) }
+        shown = content
+        shown?.observedAt = nil
+        shown?.receipt = nil
+        return true
+    }
+
+    mutating func dismiss() {
+        dismissed = true
+        shown = nil
+    }
+
+    /// The app has an acknowledgement for a particular message. An inbox receipt says nothing about progress.
+    /// Only a response for that exact request may retire it. The request id stays in app memory.
+    enum Turn: String { case received, working, finished }
+
+    mutating func turn(_ state: Turn, session: String, request: String, workspace: String,
+                       requested: Date, now: Date) -> Bool {
+        guard NativeRoute.isSessionID(session), request.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/) != nil,
+              workspace.wholeMatch(of: /[a-f0-9]{64}/) != nil, requested <= now,
+              now.timeIntervalSince(requested) < Self.freshness else { return false }
+        let same = self.workspace == workspace && self.request == request && shown?.session == session
+        if state == .finished {
+            guard same, shown?.phase != .waiting else { return false }
+            self = Self()
+            self.workspace = workspace
+            last = now
+            return true
+        }
+        if self.workspace != workspace { self = Self() }
+        guard isNewer(requested), !dismissed || self.request != request else { return false }
+        dismissed = false
+        if same, state == .received || shown?.phase == .working { return false }
+        self.workspace = workspace
+        self.request = request
+        last = now
+        first[session] = now
+        shown = WorkContent(name: "Heinzel", session: session, doing: "Tap to open the chat",
+                            since: now.timeIntervalSince1970, phase: state == .received ? .received : .working)
+        return true
+    }
+
+    func isNewer(_ requested: Date) -> Bool { last.map { requested > $0 } ?? true }
+
+    /// A fast lock can catch the interval between accepting the inbox entry and starting the answer. Preserve
+    /// the dated receipt in that case, without ever renewing it based on an idle reading.
+    func keepsReceipt(_ rows: [Row]) -> Bool {
+        shown?.phase == .received && rows.contains { $0.id == shown?.session && $0.shows("idle") }
+    }
+
+    mutating func observe(_ rows: [Row], workspace: String, requested: Date, now: Date, swiped: Bool) -> WorkContent? {
+        guard requested <= now, now.timeIntervalSince(requested) < Self.freshness,
+              workspace.wholeMatch(of: /[a-f0-9]{64}/) != nil,
+              Set(rows.map(\.id)).count == rows.count else {
+            self = Self()
+            return nil
+        }
+        if self.workspace != workspace || last.map({ now.timeIntervalSince($0) >= Self.freshness }) == true {
+            self = Self()
+        }
+        if let last, requested <= last { return shown }
+        self.workspace = workspace
+        last = now
+        let working = rows.filter { $0.shows("working") }.map(\.id)
+        first = Dictionary(uniqueKeysWithValues: working.map { ($0, first[$0] ?? now) })
+        let previous = shown
+        shown = nil
+        if swiped { dismissed = true }
+        if working.isEmpty { dismissed = false }
+        guard !swiped, !dismissed else { return nil }
+        // A confirmed request for the person's attention takes precedence over other ongoing work.
+        if let previous, let id = previous.session,
+           rows.contains(where: { $0.id == id && $0.shows("waiting_for_you") }) {
+            shown = WorkContent(name: "Heinzel", session: id, since: previous.since, phase: .waiting,
+                                result: "Tap to open the chat")
+            return shown
+        }
+        let lasting = working.filter { id in
+            (previous?.session == id && previous?.phase != .waiting) ||
+                (first[id].map { requested.timeIntervalSince($0) >= Self.minimum } ?? false)
+        }
+        // The list can reorder on every message. Keep the tap on the same chat while it is still working.
+        let selected = previous?.session.flatMap { lasting.contains($0) ? $0 : nil } ?? lasting.first
+        if let selected, let since = first[selected] {
+            if previous?.session != selected { request = nil }
+            let start = previous?.phase == .received && previous?.session == selected ? now : since
+            first[selected] = start
+            shown = WorkContent(name: "Heinzel", session: selected, others: working.count - 1,
+                                doing: "Tap to open the chat", since: start.timeIntervalSince1970, phase: .working)
+        }
+        // Idle, proud (an earlier approval), paused, failed or gone are not proof of a successful turn.
+        return shown
+    }
+
+    func snapshot(now: Date) -> WorkContent? {
+        guard var content = shown, let last, last <= now,
+              now.timeIntervalSince(last) < Self.freshness else { return nil }
+        content.observedAt = last.timeIntervalSince1970
+        return content
+    }
+}
+
+/// A local lock-screen card has its own deliberately small vocabulary. Neither its layout nor its VoiceOver
+/// label can pick up a chat name, tool, question or result from a future workspace payload.
+struct LocalWorkCard {
+    let title: String
+    let detail: String?
+    let action: String
+    let symbol: String
+    let since: Date?
+    let waiting: Bool
+    var spoken: String { [title, detail, action].compactMap { $0 }.joined(separator: ". ") }
+
+    init(_ content: WorkContent?, available: Bool) {
+        let checked = content?.observedAt ?? content?.receipt?.checked.timeIntervalSince1970
+        let observation = checked.map { "Checked " + Date(timeIntervalSince1970: $0).formatted(date: .omitted, time: .shortened) }
+        let phase = available ? content?.phase : nil
+        waiting = phase == .waiting
+        action = phase == nil || phase == .done ? "Open workspaces" : "Open chat"
+        since = phase == .working && content?.observedAt == nil ? content.map { Date(timeIntervalSince1970: $0.since) } : nil
+        switch phase {
+        case .received:
+            title = "Message received"
+            detail = observation
+            symbol = "envelope.fill"
+        case .waiting:
+            title = content?.observedAt == nil ? "Waiting for you" : "Waiting at last check"
+            detail = observation
+            symbol = "bubble.left.and.bubble.right.fill"
+        case .working:
+            title = content?.observedAt == nil ? "Working" : "Working at last check"
+            let count = min(9999, max(0, content?.others ?? 0)) + 1
+            detail = [count > 1 ? "\(count) Heinzels" : nil, observation].compactMap { $0 }.joined(separator: " · ")
+            symbol = "gearshape.2.fill"
+        case .done, nil:
+            // A local receipt cannot establish a successful result.
+            title = "Update needed"
+            detail = observation
+            symbol = "arrow.clockwise"
+        }
+    }
 }
 
 enum LiveSeal {
@@ -130,30 +327,53 @@ struct WorkPresentation: Equatable {
     init(_ content: WorkContent?, stale: Bool) {
         guard let content else {
             name = "Heinzel"
-            status = "Heinzel at work"
+            status = stale ? "Open to refresh" : "Heinzel at work"
             detail = "Open Heinzel to see it"
             since = nil
             phase = nil
-            spoken = "A Heinzel is at work"
+            spoken = stale ? "Open Heinzel to refresh" : "A Heinzel is at work"
             return
         }
         let base = String(content.name.prefix(40))
-        let others = max(0, content.others ?? 0)
-        name = others > 0 ? "\(base) +\(others)" : base
-        phase = content.phase
-        let who = others > 0 ? "\(base) and \(others) more" : base
+        let others = min(9999, max(0, content.others ?? 0))
+        if base == "Heinzel" && others > 0 {
+            name = "\(others + 1) Heinzels"
+        } else {
+            name = others > 0 ? "\(base) +\(others)" : base
+        }
+        phase = stale ? nil : content.phase
+        let who = base == "Heinzel" ? name : (others > 0 ? "\(base) and \(others) more" : base)
+        if stale {
+            status = "Open to refresh"
+            detail = content.observedAt.map { "Last checked " + Date(timeIntervalSince1970: $0).formatted(date: .omitted, time: .shortened) }
+            since = nil
+            spoken = status + (detail.map { ", \($0)" } ?? "")
+            return
+        }
         switch content.phase {
+        case .received:
+            status = "Message received"
+            detail = "Tap to open the chat"
+            since = nil
         case .working:
             // A state nothing renewed in time must not keep claiming that work goes on.
-            status = stale ? "Open to refresh" : "Working"
-            detail = content.doing.map { String($0.prefix(120)) }
-            since = stale ? nil : Date(timeIntervalSince1970: content.since)
+            if let at = content.observedAt {
+                let time = Date(timeIntervalSince1970: at).formatted(date: .omitted, time: .shortened)
+                status = "Working at \(time)"
+                detail = "Tap for the latest"
+                since = nil
+            } else {
+                status = "Working"
+                detail = content.doing.map { String($0.prefix(120)) }
+                since = Date(timeIntervalSince1970: content.since)
+            }
         case .done:
             status = "Done"
             detail = content.result.map { String($0.prefix(120)) }
             since = nil
         case .waiting:
-            status = "Waiting for you"
+            status = content.observedAt.map { "Waiting at " + Date(timeIntervalSince1970: $0).formatted(date: .omitted, time: .shortened) }
+                ?? "Waiting for you"
             detail = content.result.map { String($0.prefix(120)) }
             since = nil
         }
@@ -461,11 +681,21 @@ extension AttentionOverlap {
 /// Where a tap on an activity goes. Join carries only the activity's id: the app reads the address from the sealed
 /// state, so no link outside it can make the app open anything.
 enum LiveRoute {
+    static func localWork(_ ticket: UUID) -> URL {
+        URL(string: "heinzel://app/work/\(ticket.uuidString)")!
+    }
+
+    static func workTicket(_ url: URL) -> UUID? {
+        guard let ticket = UUID(uuidString: url.lastPathComponent), localWork(ticket).absoluteString == url.absoluteString
+        else { return nil }
+        return ticket
+    }
+
     /// `workspace` is the widgets' scope of the activity's workspace, from its display key entry.
     static func work(_ content: WorkContent?, workspace: String?) -> URL {
-        guard let session = content?.session, NativeRoute.isSessionID(session), let workspace
+        guard let session = content?.session, let workspace
         else { return NativeRoute.workspace.url }
-        return NativeRoute.chat(workspace: workspace, id: session).url
+        return NativeRoute.chatLink(workspace: workspace, id: session) ?? NativeRoute.workspaces.url
     }
 
     static func join(id: String) -> URL? {

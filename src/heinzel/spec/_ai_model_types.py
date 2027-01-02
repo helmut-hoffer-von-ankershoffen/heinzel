@@ -238,14 +238,20 @@ class AiModelsSource:
         named = getattr(self.adapter, "prices", None)
         return named if isinstance(named, str) and named else None
 
+    def recipient(self) -> tuple[str, str]:
+        """The display label and exact declaration from the same read. Only the label is for display."""
+        try:
+            named = getattr(self.adapter, "goes_to", None)
+        except Exception:  # noqa: BLE001 - a plugin unable to name its recipient has no destination
+            return "", ""
+        if not isinstance(named, str):
+            return "", ""
+        return " ".join(clean_text(named).split())[:GOES_TO_LIMIT], named
+
     @property
     def goes_to(self) -> str:
         """Who gets what is sent: a company, or an address; empty when the plugin doesn't say."""
-        try:
-            named = getattr(self.adapter, "goes_to", None)
-        except Exception:  # noqa: BLE001 - the plugin's own code; hz then says that it doesn't know
-            return ""
-        return " ".join(clean_text(named).split())[:GOES_TO_LIMIT] if isinstance(named, str) else ""
+        return self.recipient()[0]
 
 
 class AiModelOptions:

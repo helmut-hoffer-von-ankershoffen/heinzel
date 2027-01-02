@@ -27,6 +27,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._model_versions",
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._newer_message",
+    "heinzel.modules.heinzel._picture_destination",
     "heinzel.modules.heinzel._plugin_choice",
     "heinzel.modules.heinzel._profile_out",
     "heinzel.modules.heinzel._scheduled_notifications",
@@ -80,10 +81,8 @@ from heinzel.modules.heinzel._model_ready import ready_model
 from heinzel.modules.heinzel._model_versions import claude_watched, noting
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._newer_message import go_past, set_aside
-from heinzel.modules.heinzel._plugin_choice import (  # noqa: TC001 - a published hz finds them here
-    PluginModels,
-    PluginTurnChoice,
-)
+from heinzel.modules.heinzel._picture_destination import CLAUDE_FILES
+from heinzel.modules.heinzel._plugin_choice import PluginModels, PluginTurnChoice  # noqa: TC001
 from heinzel.modules.heinzel._profile_out import goes_out
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationPolicy, ScheduledNotifications
 from heinzel.modules.heinzel._search_ways import Answers, search_in
@@ -467,6 +466,7 @@ class UserChatService(TurnAccess):
             connected_set=connected_set,
             scheduled_notifications=scheduled_notice,
             backend_binding=binding,
+            file_destination=(plugin.destination if plugin is not None else CLAUDE_FILES).id,
             capabilities=hooks,
             toolbox=toolbox,
             pace=self.pace_with(plugin, pace) if pace is not None else None,

@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._model_names",
     "heinzel.modules.heinzel._model_versions",
+    "heinzel.modules.heinzel._picture_destination",
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._turn_ahead",
 ]
@@ -48,6 +49,7 @@ from heinzel.modules.heinzel._model_versions import (
     sure_offers,
 )
 from heinzel.modules.heinzel._models import HeinzelSettings
+from heinzel.modules.heinzel._picture_destination import destination_of
 from heinzel.modules.heinzel._plugin_choice import PluginTurnChoice
 from heinzel.modules.heinzel._senses import look_around
 from heinzel.modules.heinzel._talk_model import Wanted, claude_offers, named, newest, takes, wanted_in, with_effort
@@ -258,7 +260,14 @@ class TurnAccess:
         choice = config.settings(PluginModelChoice, "ai.access")
         limits = config.settings(HeinzelSettings, "heinzel")
         source = self._models.source(access)
-        held = (source.name, source.version, choice.plugin_model, choice.plugin_effort, limits.subscription_budget_mode)
+        held = (
+            source.name,
+            source.version,
+            destination_of(source),
+            choice.plugin_model,
+            choice.plugin_effort,
+            limits.subscription_budget_mode,
+        )
         return held if intelligence is None else (*held, intelligence)
 
     def access_problem(self, session: str | None = None) -> str | None:

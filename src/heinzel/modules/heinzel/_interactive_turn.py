@@ -284,6 +284,7 @@ class InteractiveTurn(TurnRecords):
         catalog: HostToolCatalog | None = None,
         allow_ungranted_tools: bool = True,
         backend_binding: BackendBinding | None = None,
+        file_destination: str = "",
         user_proposal_policy: Callable[[], bool] | None = None,
         playbook_kernel: Kernel | None = None,
         connected: ConnectedReadGrants | None = None,
@@ -376,7 +377,9 @@ class InteractiveTurn(TurnRecords):
                 msg = "This accepted message is no longer retained"
                 raise HeinzelError(msg)
             files = (pace or TurnPace()).files_bytes
-            things = ThingsAndNotes(self._crud, session_id, message, events, model, rights, files)
+            things = ThingsAndNotes(
+                self._crud, session_id, message, events, model, rights, files, file_destination=file_destination
+            )
             things.dress = dress_of(playbook_kernel)
             current_item: dict[str, JsonValue] = {"role": message.role, "at": said_at(message.at, accepted.data)}
             current_item |= {"text": message.text} | things.pointed_now(playbook_kernel)

@@ -79,7 +79,9 @@ final class WindowScreenshot: NSObject, SCContentSharingPickerObserver {
     private let picker = SCContentSharingPicker.shared
 
     func take() async -> ScreenshotAnswer {
-        await withCheckedContinuation { done in
+        // The system picker broadcasts to all observers. Never join another chat's or the audio picker’s choice.
+        guard !picker.isActive else { return .failed }
+        return await withCheckedContinuation { done in
             pending = done
             var modes = SCContentSharingPickerConfiguration()
             modes.allowedPickerModes = .singleWindow

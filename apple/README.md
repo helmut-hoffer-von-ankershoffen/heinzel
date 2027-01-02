@@ -52,9 +52,41 @@ Draw every sample card without a simulator (one sheet each, light, dark, tinted 
 - A place can also come to a workspace with a Heinzel that moves there ([ADR 0267](../docs/adr/0267-the-places-its-triggers-use-move-with-a-heinzel.md)). It has no `asked`, so the app takes hz's point as its middle and measures none until you say there that you are at that place.
 - To try it in a simulator without hz: run `python3 apple/tests/places_stand_in.py 8931`, launch a Debug build with `-HeinzelDemoPlaces http://127.0.0.1:8931`, set the simulator to Lisbon (`xcrun simctl location DEVICE set 38.72231,-9.13934`), then `curl -X POST http://127.0.0.1:8931/here/lisbon`. Move it to Porto and read `http://127.0.0.1:8931/`. A simulator shows neither the battery it costs nor how late a real phone notices a line.
 
-**Live Activities** (iPhone and iPad, [ADR 0182](../docs/adr/0182-live-activities-show-the-next-meeting-and-a-heinzel-at-work-sealed.md)) are dark behind the feature `live_activities`: the views exist, and no release build starts one. To see them from a Debug build, launch it with `-HeinzelDemoActivity meeting` or `work`; add `-HeinzelDemoPhase now`, `generic`, `done`, `waiting` or `end` for another state, and `-HeinzelDemoStartIn 60` to schedule the start on iOS 26 or newer.
+**Live Activities** on iPhone and iPad ([ADR 0182](../docs/adr/0182-live-activities-show-the-next-meeting-and-a-heinzel-at-work-sealed.md))
+include the meeting countdown and a card for work. Turn the work card off in **Workspaces → Live Activities for work**.
+It needs a signed-in workspace with widgets enabled and Live Activities allowed by the system.
+
+Send a message while the workspace is open. Once the app verifies the receipt, **Message received** can appear
+straight away, even in a brand-new chat. **Working** means the workspace confirmed a running turn.
+Other work needs two checks at least 20 seconds apart, normally 45 seconds apart. The clock starts at the first
+confirmed work. Several working Heinzels share a card. It shows no names, portraits or messages. Tap to open
+the selected chat in its own workspace, even before the next widget refresh. The app removes the card when
+it learns work has stopped.
+When the selected chat needs you, **Waiting for you** stays ahead of other ongoing work. Choose **Open chat** to see
+what it needs. Waiting can stay for up to 15 minutes while the workspace keeps confirming that status.
+
+On leaving the app, the clock gives way to the time of the last check. The app asks again then and when iOS
+delivers a background push from that workspace. After 90 seconds without confirmation the card says
+**Update needed** and offers **Open workspaces**. It may stay that way until the app wakes and removes it. No new card starts while the app
+is suspended. Locking before receipt is verified can therefore leave you without a card. Updates while locked
+depend on iOS giving the app time to run. The relay cannot yet start or update a Live Activity.
+
+For Debug examples, launch with `-HeinzelDemoActivity meeting` or `work`. Add `-HeinzelDemoPhase now`, `generic`,
+`done`, `waiting` or `end` for another state, and `-HeinzelDemoStartIn 60` to schedule the start on iOS 26 or newer.
 
 On Mac, the Heinzel in the menu bar has a large window and a short menu.
+
+**Quick Chat** opens from any app with ⌥ Space while Heinzel is running. Change the shortcut or turn it off in
+**Settings → Quick Chat shortcut**. Choose **Record Shortcut…**, then press a key with Command, Option or Control.
+Escape cancels. A reserved or unavailable combination leaves the previous shortcut active. **Restore ⌥Space**
+returns to the default. The window names the workspace. Click the recipient to see up to five recent chats on that workspace.
+Type or use your Mac's Dictation shortcut in the focused field. Return sends, Shift-Return adds a line and
+Escape closes the window. Opening Quick Chat again focuses the field.
+
+When the selected chat accepts pictures, choose an area or one window. Review the preview and destination,
+or remove the picture before sending. Capture alone sends nothing. Changing recipient removes the preview.
+Send uploads the picture to the selected workspace before posting the message. Once the upload is confirmed,
+a saved retry uses the same file and message identifiers. It keeps no screenshot in the local retry file.
 
 **Click the icon** for the window: 1000 pt wide with three columns on a normal screen. At the left, **Chat with** names the Heinzel your message goes to (its portrait, name and state; click to choose another, or click a row of the list below), then the message field (Return sends, Shift-Return adds a line, Escape closes), **Needs you** and the Heinzels. A check-in schedule a Heinzel proposes, and a countdown message waiting for your approval, show under **Needs you** with Approve and Not now; a question a Heinzel asks stays in its chat. In the middle, the meeting now or next and the one after it (room and place first, a big Join, who accepted, "Open in Google Calendar"), and your day or week. At the right, one section for each plugin widget that offers one (the world clock, the weather). The middle and right columns are one page of the workspace in one web view, so they need the workspace on Heinzel 0.9.73 or later (an older one shows its calendar pane). Under 1040 pt of screen width, or with no plugin section on, the window has two columns (760 pt); under 800 pt it has one (440 pt). It is one solid surface in the Mac's light or dark appearance. While the countdown window is put away, a row under the header shows its time and **Show countdown window**.
 
@@ -286,10 +318,12 @@ fresh signed installation. The
 fallback page reads the workspace address from the URL fragment, which keeps it
 out of the page request.
 
-The **Write to a Heinzel** widget opens a native composer with the keyboard up. The message goes to the Heinzel you
-wrote to last; a tap on another face in the medium card, or on the name in the composer, picks another. A widget cannot
-contain a text editor. Sending uses the signed-in workspace and the existing durable chat API, and waits for the
-workspace's page when you were faster. Once the message is in the Heinzel's inbox the app goes to its chat.
+In **Edit Widget**, choose a recipient for **Write to a Heinzel**. The Home Screen card shows their question,
+activity or next scheduled wake. **Read** opens the conversation. **Write** or **Reply** opens the composer addressed
+to that same Heinzel. Type your message and press **Send**. With no saved selection, the card shows the last Heinzel
+you wrote to, and the medium size offers shortcuts to write to other Heinzels. The Lock Screen shows a writing shortcut.
+If the selected workspace changes or the Heinzel disappears, open **Workspaces** or edit the widget to choose again.
+Sending uses the signed-in workspace and the existing durable chat API, and waits for its page to be ready. Once the message is in the Heinzel's inbox the app goes to its chat.
 Unconfirmed sends keep a private copy on this device and retry with the same request ID,
 so a lost acknowledgement does not duplicate the prompt. **Discard** removes that retry copy but does not cancel
 work the host may already have accepted. Prompt text is never saved in shared widget storage or widget links.

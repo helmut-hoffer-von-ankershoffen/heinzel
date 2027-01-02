@@ -63,7 +63,7 @@ Chosen option: **sealed state opened by the widget extension with a display key 
   the remote start for the same id.
 - A tap opens the chat through the widgets' native chat route, otherwise the workspace. Join carries only the activity
   id; the app takes the address, https only, from the sealed state.
-- Dark behind the feature `live_activities`. On a Mac, macOS 26 shows the iPhone's activities itself; native Mac
+- Relay starts remain dark behind the feature `live_activities`. On a Mac, macOS 26 shows the iPhone's activities itself; native Mac
   ActivityKit is not used.
 
 ### Consequences
@@ -84,7 +84,32 @@ generic and "Now" words change. The relay's refusal of other state keys and attr
 
 ## More Information
 
-Built so far: the attributes, sealing, display key file, Lock Screen and Dynamic Island views, tap routes, alert
-strings and Debug launch arguments that show examples. Not built: the local start, push-to-start, the key and
-token registration, hz's rules and sealing, the settings switches and the Mac menu bar countdown. The relay request is
-recorded in the amendment of 0176 that comes with it.
+The app starts the meeting countdown and work locally. The work switch in Workspaces is on by default.
+A verified chat receipt starts the local card immediately so a person can lock the phone.
+
+The page supplies
+only the session and request ids. The app checks them through the current paired document in an isolated content
+world. The native composer has its own verified inbox acknowledgement. Only a running turn shows as working.
+
+The polling fallback for other work requires two observations at least 20 seconds apart, normally 45 seconds apart.
+These observations cannot distinguish successive turns in one chat. An idle chat or a previous approval cannot
+establish success. The card uses the crew mark and never a message, name or personal portrait.
+
+The local card's URL carries a random ticket. The sealed state ties that ticket to one chat, its workspace,
+the current pairing and a short expiry. The app verifies the active card when tapped and again after restoring
+the workspace.
+
+A new chat can therefore open before its first catalog entry. Ordinary widget links retain
+their catalog check. A fresh sealed receipt can restore the activity after a process restart without a new start.
+
+When the whole app enters the background, it updates the same activity with a dated observation. A final scoped
+read and later authenticated background pushes can refresh it while iOS permits execution. Ending it at lock
+would prevent updates, including removal after signing out.
+
+Instead it becomes stale after at most 90 seconds
+without confirmation and loses its status and clock. The app ends it immediately on expiry when it can run.
+
+Waiting has a 15-minute maximum. The credential expiry caps both limits. Unlike the pre-ended meeting countdown,
+the stale work card itself may remain until the app resumes or the system removes it.
+
+Starts and updates through the relay, display key registration and activity token registration remain unimplemented.

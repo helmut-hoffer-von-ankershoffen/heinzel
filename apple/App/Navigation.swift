@@ -58,6 +58,59 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private var chatLink = ChatDeepLink()
     var answer = NativeChatAnswer()
 
+    #if os(macOS)
+    func pictureDestination(scope: String, chat: String) async -> PromptPictureTarget? {
+        let revision = documentRevision
+        guard let workspace, NativeRoute.isSessionID(chat), case .idle = provisionalLoad,
+              hasCommittedWorkspace, isSelected(), !requiresVerification(), isWidgetWorkspaceCurrent(), widgetContextCurrent,
+              workspace.url.map(endpoint.owns) == true, scope == ActivityWidgetData.currentScope(for: endpoint.origin)
+        else { return nil }
+        let target = try? await inspectWorkspace(in: workspace, arguments: ["sessionID": chat], body: """
+            const response = await fetch('/api/heinzel/adding?' + new URLSearchParams({session_id: sessionID}), options);
+            if (!response.ok) return null;
+            const info = await response.json();
+            return info.pictures === true && info.binds_goes_to === true &&
+              typeof info.goes_to === 'string' && typeof info.destination_id === 'string'
+                ? {name: info.goes_to, id: info.destination_id} : null;
+            """) as? [String: String]
+        guard revision == documentRevision, self.workspace === workspace, isSelected(), !requiresVerification(),
+              isWidgetWorkspaceCurrent(), widgetContextCurrent,
+              scope == ActivityWidgetData.currentScope(for: endpoint.origin),
+              let target else { return nil }
+        return PromptPictureTarget(target["name"], target["id"])
+    }
+
+    /// Upload only after Send, through the selected workspace's isolated page. A changed document loses authority.
+    func addPromptScreenshot(_ png: Data, scope: String, chat: String, destination: PromptPictureTarget) async -> String? {
+        let revision = documentRevision
+        guard let workspace, NativeRoute.isSessionID(chat), !png.isEmpty, png.count <= 20 * 1024 * 1024 else { return nil }
+        func current() -> Bool {
+            guard case .idle = provisionalLoad else { return false }
+            return self.workspace === workspace && revision == documentRevision && hasCommittedWorkspace &&
+                isSelected() && !requiresVerification() &&
+                scope == ActivityWidgetData.currentScope(for: endpoint.origin) && isWidgetWorkspaceCurrent() &&
+                widgetContextCurrent && workspace.url.map(endpoint.owns) == true
+        }
+        guard current() else { return nil }
+        let arguments = ["sessionID": chat, "content": png.base64EncodedString(),
+                         "destination": destination.name, "destinationID": destination.id]
+        let receipt = try? await inspectWorkspace(in: workspace, arguments: arguments, body: """
+            const response = await fetch('/api/heinzel/file-add', {
+                ...options, method: 'POST', signal: AbortSignal.timeout(30000),
+                headers: { ...options.headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: sessionID, name: 'Screenshot.png', content,
+                    expected_goes_to: destination, expected_destination_id: destinationID })
+            });
+            if (!response.ok) return null;
+            const file = await response.json();
+            return file.kind === 'picture' && file.expected_goes_to === destination &&
+              file.expected_destination_id === destinationID && typeof file.id === 'string' ? file.id : null;
+            """) as? String
+        guard current(), let receipt, NativePromptRequest.validScreenshotID(receipt) else { return nil }
+        return receipt
+    }
+    #endif
+
     func sendPrompt(_ request: NativePromptRequest,
                     onDelivered: (@MainActor () -> Void)? = nil) async -> NativePromptOutcome {
         guard request.isValid, let workspace,
@@ -68,6 +121,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         // What the page says of the device with every request of its own (`web/src/place/device.ts`).
         let arguments: [String: Any] = [
             "sessionID": request.recipientID, "requestID": request.requestID, "prompt": request.text,
+            "screenshotID": request.screenshotID ?? "",
             "device": WhereIAm.shared.headers(for: endpoint.placeName),
         ]
         let current = { [self] in
@@ -80,12 +134,20 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 return .unavailable
             }
             guard token.wholeMatch(of: /[A-Za-z0-9_-]{32,}/) != nil else { return .signIn }
+            if request.screenshotID != nil {
+                #if os(macOS)
+                guard await request.confirmsScreenshot(using: pictureDestination) else { return .destinationUnconfirmed }
+                #else
+                return .destinationUnconfirmed
+                #endif
+            }
             guard current() else { return .unavailable }
             let inbox = try await inspectWorkspace(in: workspace, arguments: arguments, body: """
                 const response = await fetch('/api/heinzel/chat', {
                     ...options, method: 'POST',
                     headers: { ...options.headers, ...device, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ session_id: sessionID, request_id: requestID, message: prompt, when_busy: 'follow_up' })
+                    body: JSON.stringify({ session_id: sessionID, request_id: requestID, message: prompt,
+                        when_busy: 'follow_up', ...(screenshotID ? {things: [screenshotID]} : {}) })
                 });
                 if (response.status === 401 || response.status === 403) return 'sign-in';
                 if (response.status === 404 || response.status === 422) return 'rejected';
@@ -98,15 +160,34 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 """) as? String
             guard current() else { return .unconfirmed }
             switch inbox {
-            case "delivered": onDelivered?()
+            case "delivered":
+                #if os(iOS)
+                if let activation = renewedActivation, activation.scope == request.workspaceScope {
+                    PhoneWork.shared.turn(.received, session: request.recipientID, request: request.requestID,
+                                          activation: activation, requested: .now)
+                }
+                #endif
+                onDelivered?()
             case "sign-in", "": return .signIn
             case "rejected": return .rejected
             default: return .unconfirmed
             }
             // Acceptance only writes the inbox. The answer operation runs or safely recovers this exact turn; the
             // app waits for it, so a reload of this page (Open chat) or a closed window does not cut it off.
-            return await answer.answer(origin: endpoint.origin, token: token,
-                                       sessionID: request.recipientID, requestID: request.requestID)
+            let outcome = await answer.answer(origin: endpoint.origin, token: token,
+                                              sessionID: request.recipientID, requestID: request.requestID)
+            #if os(iOS)
+            if let activation = renewedActivation, activation.scope == request.workspaceScope,
+               PhoneWork.shared.permits(activation) {
+                if outcome == .accepted {
+                    PhoneWork.shared.turn(.finished, session: request.recipientID, request: request.requestID,
+                                          activation: activation, requested: .now)
+                } else if outcome == .signIn, current() {
+                    PhoneWork.shared.forget()
+                }
+            }
+            #endif
+            return outcome
         } catch {
             return .unconfirmed
         }
@@ -265,13 +346,13 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     func openChat(_ request: HeinzelChatRequest) {
         guard NativeRoute.isSessionID(request.id),
-              let ready = chatLink.offer(request, ready: chatDestination(for: request) != nil) else { return }
+              let ready = chatLink.offer(request, ready: chatDestination(for: request) != nil, permits: permitsChat) else { return }
         load(chat: ready)
     }
 
     /// A chat link that arrived while the page was reloading or not yet current opens once the page is ready.
     private func openQueuedChat() {
-        guard let queued = chatLink.queued, let ready = chatLink.retry(ready: chatDestination(for: queued) != nil) else { return }
+        guard let queued = chatLink.queued, let ready = chatLink.retry(ready: chatDestination(for: queued) != nil, permits: permitsChat) else { return }
         load(chat: ready)
     }
 
@@ -287,7 +368,8 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         chatOpening = Task { [weak self, weak workspace] in
             guard let self, let workspace else { return }
             if await openInPlace(request, in: workspace) { return }
-            guard !Task.isCancelled, self.workspace === workspace, revision == documentRevision, let again = chatDestination(for: request),
+            guard !Task.isCancelled, self.workspace === workspace, revision == documentRevision,
+                  permitsChat(request), let again = chatDestination(for: request),
                   workspace.url != again else { return }
             workspace.load(URLRequest(url: again))
         }
@@ -297,6 +379,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         let envelope: [String: Any] = ["v": 1, "id": request.request.uuidString.lowercased(), "action": "open-chat",
                                        "args": ["heinzel": request.id]]
         for _ in 0..<15 where !Task.isCancelled {
+            guard workspace === view, permitsChat(request), chatDestination(for: request) != nil else { return false }
             let answer = try? await view.callAsyncJavaScript("""
                 const contract = window.heinzelNativeContract;
                 if (!contract) return "not-ready";
@@ -310,6 +393,15 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             try? await Task.sleep(for: .milliseconds(200))
         }
         return false
+    }
+
+    private func permitsChat(_ request: HeinzelChatRequest) -> Bool {
+        guard let ticket = request.workTicket else { return true }
+        #if os(iOS)
+        return PhoneWork.shared.destination(ticket) == .chat(workspace: request.workspaceScope, id: request.id)
+        #else
+        return false
+        #endif
     }
 
     private func chatDestination(for request: HeinzelChatRequest) -> URL? {
@@ -406,6 +498,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard let scope = ActivityWidgetData.currentScope(for: endpoint.origin) else { return }
         let details = ActivityWidgetData.requestedDetails(scope: scope)
         let artwork = Self.widgetArtwork
+        #if os(iOS)
+        let requested = Date.now
+        #endif
         let result = try? await inspectWorkspace(in: workspace, arguments: ["detailIDs": details], body: """
             \(artwork)
             const response = await fetch('/api/heinzel/sessions', options);
@@ -493,6 +588,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         else if let snapshot = try? JSONDecoder().decode(WidgetSnapshotResponse.self, from: Data(result.utf8)) {
             changed = ActivityWidgetData.save(awake: snapshot.awake, waiting: snapshot.waiting, heinzels: snapshot.roster,
                                               entries: snapshot.catalog, workspaceScope: scope, expectedToken: refreshToken)
+            #if os(iOS)
+            if changed, hasCommittedWorkspace, isSelected(), !requiresVerification(), case .idle = provisionalLoad {
+                let statuses = snapshot.catalog.map { WorkWatch.Row(id: $0.id, state: $0.state, activity: $0.activity) }
+                PhoneWork.shared.observe(statuses, scope: scope, activation: refreshActivation, requested: requested)
+            }
+            #endif
         } else { return }
         if changed { ActivityWidgetData.reload() }
     }
@@ -1075,6 +1176,40 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         return workspace
     }
 
+    #if os(iOS)
+    private var turnCheck = 0
+
+    /// The main frame can request a check. Only an authenticated response in the isolated content world can
+    /// supply the state, and only for this exact session and request in the currently selected document.
+    private func checkTurn(_ message: WKScriptMessage, body: [String: String], revision: Int) async {
+        guard body.count == 3, let session = body["session"], NativeRoute.isSessionID(session),
+              let request = body["request"], request.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/) != nil,
+              revision == documentRevision, let view = verifiedWorkspace(for: message), hasCommittedWorkspace,
+              !requiresVerification(), case .idle = provisionalLoad, isWidgetWorkspaceCurrent(), widgetContextCurrent,
+              let activation = renewedActivation, activation.endpoint == endpoint.origin.absoluteString,
+              PhoneWork.shared.permits(activation) else { return }
+        turnCheck += 1
+        let check = turnCheck, requested = Date.now
+        let result = try? await inspectWorkspace(in: view, arguments: ["session": session, "request": request], body: """
+            const query = new URLSearchParams({ session_id: session, request_id: request });
+            const response = await fetch('/api/heinzel/chat-turn-state?' + query, options);
+            if (response.status === 401 || response.status === 403) return 'refused';
+            if (!response.ok) return null;
+            const turn = await response.json();
+            if (turn.session_id !== session || turn.request_id !== request) return null;
+            if (turn.status === 'pending') return 'received';
+            if (turn.status === 'unresolved' && turn.running === true) return 'working';
+            return ['completed', 'abandoned', 'unresolved'].includes(turn.status) ? 'finished' : null;
+            """) as? String
+        guard check == turnCheck, revision == documentRevision, verifiedWorkspace(for: message) === view,
+              hasCommittedWorkspace, !requiresVerification(), case .idle = provisionalLoad, isWidgetWorkspaceCurrent(),
+              widgetContextCurrent, renewedActivation == activation, let result else { return }
+        if result == "refused" { PhoneWork.shared.forget(); return }
+        guard let state = WorkWatch.Turn(rawValue: result) else { return }
+        PhoneWork.shared.turn(state, session: session, request: request, activation: activation, requested: requested)
+    }
+    #endif
+
     private func handle(_ message: WKScriptMessage, at revision: Int, pressed: Bool) async -> (Any?, String?) {
         guard let workspace = verifiedWorkspace(for: message) else { return (nil, "Workspace command unavailable") }
         if message.name == "heinzelAlbum" {
@@ -1193,6 +1328,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                   let target = externalLinks.take(value, from: endpoint, needsActivation: false) else { return (false, nil) }
             return (await openExternal(target), nil)
         }
+        #if os(iOS)
+        if message.name == "heinzelWorkspaces", let body = message.body as? [String: String], body["action"] == "turn" {
+            await checkTurn(message, body: body, revision: revision)
+            return (nil, nil)
+        }
+        #endif
         if message.name == "heinzelWorkspaces", message.body as? String == "machines" {
             guard revision == documentRevision, case .idle = provisionalLoad else { return (nil, "Workspaces unavailable") }
             return (machineWorkspaces().map(\.page), nil)
@@ -1582,6 +1723,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     /// Hand a notification's inline reply to the page as a v1 `compose` (ADR 0170), retrying while it isn't ready.
     private func deliverReply(_ envelope: [String: Any], to view: WKWebView) async {
         for _ in 0..<20 {
+            guard workspace === view else { return }
             let answer = try? await view.callAsyncJavaScript("""
                 const contract = window.heinzelNativeContract;
                 if (!contract || !contract.versions.includes(1)) return "not-ready";

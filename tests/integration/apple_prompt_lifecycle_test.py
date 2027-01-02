@@ -34,6 +34,20 @@ def test_prompt_sheet_and_suspended_send_lifecycle(tmp_path):
     assert "closeInline()" in close_action
     assert "dismiss()" in close_action
     assert ".cancel(" not in sheet
+    probe = compile_prompt(tmp_path, "tests/fixtures/apple-prompt-lifecycle.swift")
+    result = subprocess.run(
+        [str(probe)],
+        env={**os.environ, "PROMPT_TEST_ROOT": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=process_hang(),
+    )
+    assert "PASS: a widget chat link waits for its workspace page and opens once" in result.stdout
+    assert "PASS: a widget's message has its Heinzel, waits for the page and makes room for the next" in result.stdout
+
+
+def compile_prompt(tmp_path: Path, fixture: str) -> Path:
     probe = tmp_path / "probe"
     subprocess.run(
         [
@@ -45,20 +59,17 @@ def test_prompt_sheet_and_suspended_send_lifecycle(tmp_path):
             "-target",
             f"{platform.machine()}-apple-macosx15.0",
             str(ROOT / "apple/App/NativePrompt.swift"),
-            str(ROOT / "tests/fixtures/apple-prompt-lifecycle.swift"),
+            str(ROOT / fixture),
             "-o",
             str(probe),
         ],
         check=True,
         timeout=scaled(55),
     )
-    result = subprocess.run(
-        [str(probe)],
-        env={**os.environ, "PROMPT_TEST_ROOT": str(tmp_path)},
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=process_hang(),
-    )
-    assert "PASS: a widget chat link waits for its workspace page and opens once" in result.stdout
-    assert "PASS: a widget's message has its Heinzel, waits for the page and makes room for the next" in result.stdout
+    return probe
+
+
+@pytest.mark.timeout(75)
+def test_prompt_screenshot_retry_and_restore(tmp_path):
+    probe = compile_prompt(tmp_path, "apple/tests/NativePromptCoordinationTests.swift")
+    subprocess.run([str(probe), str(tmp_path / "drafts")], check=True, timeout=process_hang())

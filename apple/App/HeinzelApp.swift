@@ -336,6 +336,7 @@ struct HeinzelApp: App {
         AttentionPhone.install(links: { PhoneCountdown.links() }, gone: { PhoneCountdown.gone() },
                                signer: { PhoneCountdown.signer() })
         PushNotifications.shared.endCountdown(of: { UserDefaults.standard.string(forKey: "serverOrigin") }) {
+            PhoneWork.shared.forget()
             AttentionPhone.shared?.forget()
         }
         #endif
@@ -368,7 +369,8 @@ struct HeinzelApp: App {
             MacStatusMenuView(menu: menu, quickChatWindow: true)
         }
         .defaultLaunchBehavior(.suppressed)
-        .defaultSize(width: 400, height: 560)
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
         #else
         WindowGroup {
             ConnectionView()
@@ -546,7 +548,11 @@ private struct MacWorkspaceHost: NSViewRepresentable {
     let service: LocalService
     func makeNSView(context: Context) -> NSHostingView<AnyView> {
         // The window exists even while the menu bar icon is hidden, so the launch wiring must not wait for its label.
-        MacAppStartup.run(menu: menu, service: service)
+        let openWindow = context.environment.openWindow
+        MacAppStartup.run(menu: menu, service: service, openQuickChat: {
+            openWindow(id: "quick-chat")
+            NSApp.activate(ignoringOtherApps: true)
+        })
         return menu.host(service: service)
     }
     func updateNSView(_ view: NSHostingView<AnyView>, context: Context) {}
@@ -766,6 +772,7 @@ private enum MacAppStartup {
         if let openQuickChat {
             menu.preferences.start {
                 menu.prepareQuickChat?()
+                menu.quickChatFocus += 1
                 openQuickChat()
             }
         }
@@ -876,6 +883,7 @@ private final class MacStatusMenu {
     // App-owned models survive popover dismissal and are never reused across scopes.
     let promptDrafts = NativePromptDrafts.shared
     var prepareQuickChat: (() -> Void)?
+    var quickChatFocus = 0
 
     // MARK: The right-click menu and the window's requests
 
@@ -1015,6 +1023,17 @@ enum CloudLoginItem {
     }
 }
 
+/// A selection can outlive the window that opened it. Closing it must also cancel restoration.
+@MainActor private final class QuickChatWindowLifetime: NSObject {
+    private(set) var closed = false
+    init(_ window: NSWindow) {
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(didClose),
+                                               name: NSWindow.willCloseNotification, object: window)
+    }
+    @objc private func didClose(_ note: Notification) { closed = true }
+}
+
 private struct MacStatusMenuView: View {
     let menu: MacStatusMenu
     var quickChatWindow = false
@@ -1103,7 +1122,9 @@ private struct MacStatusMenuView: View {
             primary: primaryLabel, actions: actions(scope: scope),
             openChat: { request in open(.chat(workspace: request.workspaceScope, id: request.recipientID)) },
             openRoster: { id in open(.chat(workspace: scope, id: id)) },
-            close: close)
+            close: close, capture: quickChatWindow ? { kind, window in
+                await capture(kind, hiding: window, for: composer)
+            } : nil, reopenFocus: quickChatWindow ? menu.quickChatFocus : 0)
         .onChange(of: composer.search) { _, _ in menu.prepareQuickChat?() }
         .onChange(of: composer.page) { _, _ in menu.prepareQuickChat?() }
     }
@@ -1113,7 +1134,7 @@ private struct MacStatusMenuView: View {
         let snapshot = menu.snapshot.flatMap { $0.expiresAt > .now && $0.workspaceScope != nil ? $0 : nil }
         Group {
             if quickChatWindow {
-                quickChat(snapshot, palette)
+                quickChat(snapshot)
             } else {
                 window(snapshot, palette)
             }
@@ -1144,19 +1165,41 @@ private struct MacStatusMenuView: View {
         }
     }
 
-    /// The Quick Chat window: the Chat column alone, 330 pt wide.
+    private func capture(_ kind: QuickChatCapture, hiding window: NSWindow,
+                         for composer: NativePromptComposer) async -> QuickChatCapture.Result {
+        guard window.isKeyWindow, menu.quickChat === composer, composer.pending == nil, !composer.sending else { return .cancelled }
+        let lifetime = QuickChatWindowLifetime(window)
+        window.orderOut(nil)
+        let answer: ScreenshotAnswer
+        switch kind {
+        case .area: answer = await AreaScreenshot().take()
+        case .window: answer = await WindowScreenshot().take()
+        }
+        guard !lifetime.closed, menu.quickChat === composer else { return .cancelled }
+        if NSApp.keyWindow == nil || NSApp.keyWindow === window {
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            window.orderBack(nil)
+        }
+        switch answer {
+        case .taken(let data, let type): return type == .png ? .image(data) : .failed("Couldn’t read this screenshot.")
+        case .givenUp: return .cancelled
+        case .notAllowed: return .failed("Allow Screen Recording in System Settings, or choose a window.")
+        case .failed: return .failed("Couldn’t capture the screenshot. Try again.")
+        }
+    }
+
     @ViewBuilder
-    private func quickChat(_ snapshot: ActivityWidgetData?, _ palette: MenuBarPalette) -> some View {
-        Group {
+    private func quickChat(_ snapshot: ActivityWidgetData?) -> some View {
+        QuickChatLayout(workspace: menu.currentWorkspaceName) {
             if let snapshot, let scope = snapshot.workspaceScope, let composer = menu.quickChat {
-                ScrollView { column(snapshot, scope: scope, composer: composer, showNeeds: false, showRoster: false)
-                    .padding(16) }
+                column(snapshot, scope: scope, composer: composer, showNeeds: false, showRoster: false)
+                    .id(scope)
             } else {
-                MenuBarNotice(title: "Workspace offline", detail: "Open Heinzel to reconnect. Your drafts are kept.").padding(16)
+                MenuBarNotice(title: "Workspace offline", detail: "Open Heinzel to reconnect. Your drafts are kept.")
             }
         }
-        .frame(width: 330, height: 420)
-        .background(palette.surface)
     }
 
     @ViewBuilder
@@ -1380,6 +1423,7 @@ struct ConnectionView: View {
     /// Words beside the launch picture, once it takes longer than a moment.
     @State private var startupSpeaks = false
     @AppStorage(WorkspaceLeft.key) private var workspaceLeft = Data()
+    @AppStorage(PhoneWork.preference) private var showWorkLiveActivity = true
     #endif
     @State private var startupStage = "Preparing Heinzelmännchen…"
     @State private var startupIsSlow = false
@@ -1503,8 +1547,11 @@ struct ConnectionView: View {
     @State private var chatRequest: HeinzelChatRequest?
     @State private var showPromptComposer = false
     @State private var dismissingPromptComposer = false
-    /// The Heinzel a tapped link names, until the workspace is known that can say whether it is here.
-    @State private var tappedRecipient: (scope: String, id: String)?
+    @State private var tappedRecipient: WidgetPromptTarget?
+    private var sheetComposer: NativePromptComposer {
+        if let tappedRecipient { return NativePromptDrafts.shared.composer(for: tappedRecipient) }
+        return promptComposer
+    }
     @State private var disconnectedPromptComposer = NativePromptComposer()
     private var promptComposer: NativePromptComposer {
         guard let scope = widgetWorkspaceScope else { return disconnectedPromptComposer }
@@ -1590,6 +1637,14 @@ struct ConnectionView: View {
               let scope = snapshot.workspaceScope, scope == widgetWorkspaceScope else { return }
         let composer = statusMenu.promptDrafts.composer(for: scope)
         composer.prepareCatalog(scope: scope, snapshot: snapshot)
+        guard composer.catalogAvailable, !composer.sending, composer.search.isEmpty,
+              let generation = snapshot.generation else { return }
+        // A recent chat may be outside the current 50-row page. Resolve it in this catalog's generation.
+        for id in QuickEntryRecents.shared.ids(scope: scope) where !composer.roster.contains(where: { $0.id == id }) {
+            if let entry = ActivityWidgetData.find(scope: scope, generation: generation, id: id), entry.state != "retired" {
+                composer.roster.append(entry.widgetHeinzel)
+            }
+        }
     }
 
     private func refreshWorkspaceMenu() {
@@ -2009,9 +2064,10 @@ struct ConnectionView: View {
             (sharedWorkspace == nil || endpoint == nil)
     }
 
-    private func queueShortcut(_ route: NativeRoute) {
+    private func queueShortcut(_ route: NativeRoute, workTicket: UUID? = nil) {
         endConnectionAttempt()
-        pendingShortcut = ShortcutRequest(route: route, origin: endpoint?.origin ?? Endpoint(serverOrigin)?.origin)
+        pendingShortcut = ShortcutRequest(route: route, origin: endpoint?.origin ?? Endpoint(serverOrigin)?.origin,
+                                          workTicket: workTicket)
         advanceShortcutDismissal()
     }
 
@@ -2053,11 +2109,22 @@ struct ConnectionView: View {
     }
     #endif
 
-    private func openShortcut(_ shortcut: NativeRoute) {
+    private func canOpenChat(scope: String, id: String, workTicket: UUID?) -> Bool {
+        #if os(iOS)
+        if let workTicket {
+            // A newly created chat can be verified before the widget catalog catches up. Recheck the
+            // still-visible card after a cold launch, a workspace restore or the dismissal of a sheet.
+            return widgetWorkspaceScope == scope && PhoneWork.shared.destination(workTicket) == .chat(workspace: scope, id: id)
+        }
+        #endif
+        return currentWidgetSnapshot?.workspaceScope == scope && ActivityWidgetData.find(scope: scope, id: id) != nil
+    }
+
+    private func openShortcut(_ shortcut: NativeRoute, workTicket: UUID? = nil) {
         endConnectionAttempt()
         editingLink = false
         if showPromptComposer && !shortcut.writes {
-            queueShortcut(shortcut)
+            queueShortcut(shortcut, workTicket: workTicket)
             dismissingPromptComposer = true
             showPromptComposer = false
             return
@@ -2094,23 +2161,22 @@ struct ConnectionView: View {
             showConnectionHelp = false
             showHeinzelPicker = false
             if endpoint != nil { choosingWorkspace = false }
-            // Before the sheet shows: its field takes the keyboard as it appears.
-            promptComposer.prepareCatalog(scope: widgetWorkspaceScope, snapshot: currentWidgetSnapshot)
-            tappedRecipient = nil
             if case .write(let scope, let id) = shortcut {
-                tappedRecipient = (scope, id)
-                addressTappedRecipient()
-            } else if let last = lastCorrespondent {
-                promptComposer.address(last)
+                tappedRecipient = WidgetPromptTarget(scope: scope, id: id)
+                if scope == widgetWorkspaceScope, sheetComposer.accepted || sheetComposer.delivered { sheetComposer.handOver() }
+            } else {
+                tappedRecipient = nil
+                promptComposer.openGenericWrite(lastCorrespondent: lastCorrespondent)
             }
+            refreshPromptSheet()
             showPromptComposer = true
         case .chat(let scope, let id):
-            if currentWidgetSnapshot?.workspaceScope == scope, ActivityWidgetData.find(scope: scope, id: id) != nil {
+            if canOpenChat(scope: scope, id: id, workTicket: workTicket) {
                 showConnection = false
                 showConnectionHelp = false
                 showHeinzelPicker = false
                 if endpoint != nil { choosingWorkspace = false }
-                chatRequest = HeinzelChatRequest(id: id, workspaceScope: scope)
+                chatRequest = HeinzelChatRequest(id: id, workspaceScope: scope, workTicket: workTicket)
             } else {
                 showHeinzelPicker = true
             }
@@ -2133,11 +2199,11 @@ struct ConnectionView: View {
         return snapshot
     }
 
-    private func addressTappedRecipient() {
-        guard let tapped = tappedRecipient, let scope = widgetWorkspaceScope else { return }
-        tappedRecipient = nil
-        let here = tapped.scope == scope && ActivityWidgetData.find(scope: scope, id: tapped.id) != nil
-        promptComposer.address(here ? tapped.id : nil)
+    private func refreshPromptSheet() {
+        let snapshot = currentWidgetSnapshot
+        sheetComposer.prepareCatalog(scope: widgetWorkspaceScope,
+                                    snapshot: tappedRecipient == nil ? snapshot : snapshot?.shown(at: .now))
+        if tappedRecipient == nil { sheetComposer.addressIfOpen(lastCorrespondent) }
     }
 
     private var lastCorrespondent: String? { currentWidgetSnapshot.flatMap { WidgetChatPanel.correspondent($0.roster)?.id } }
@@ -2399,21 +2465,21 @@ struct ConnectionView: View {
         }
         .sheet(isPresented: $showHeinzelPicker) { heinzelPicker }
         .sheet(isPresented: $showPromptComposer, onDismiss: { dismissingPromptComposer = false }) {
-            NativePromptSheet(composer: promptComposer, openWorkspace: {
-                showPromptComposer = false
+            NativePromptSheet(composer: sheetComposer, workspaceMatches: tappedRecipient.map { $0.scope == widgetWorkspaceScope } ?? true,
+                              refresh: refreshPromptSheet, openWorkspace: {
+                if tappedRecipient != nil { queueShortcut(.workspaces) } else { showPromptComposer = false }
             }, openChat: { request in
                 showPromptComposer = false
                 if request.workspaceScope == widgetWorkspaceScope {
                     chatRequest = HeinzelChatRequest(id: request.recipientID, workspaceScope: request.workspaceScope)
                 }
             })
+            .id(tappedRecipient.map { $0.scope + "/" + $0.id })
             .presentationBackground(Color("StartupBackground"))
             .task {
                 widgetRefreshRevision += 1
                 while !Task.isCancelled {
-                    promptComposer.prepareCatalog(scope: widgetWorkspaceScope, snapshot: currentWidgetSnapshot)
-                    addressTappedRecipient()
-                    if tappedRecipient == nil { promptComposer.addressIfOpen(lastCorrespondent) }
+                    refreshPromptSheet()
                     do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                 }
             }
@@ -2520,6 +2586,7 @@ struct ConnectionView: View {
         #endif
         .onReceive(NotificationCenter.default.publisher(for: WidgetCredentialStore.activationChanged).receive(on: RunLoop.main)) { notification in
             #if os(iOS)
+            PhoneWork.shared.revalidate()
             ActivityWidgetData.updateWorkspaceNames(widgetWorkspaceNames, activation: ActivityWidgetData.currentActivation())
             // The countdown can be read from now on, not only at the next poll.
             Task { await AttentionPhone.shared?.refresh() }
@@ -2634,7 +2701,7 @@ struct ConnectionView: View {
             #else
             pendingShortcut = nil
             #endif
-            openShortcut(request.route)
+            openShortcut(request.route, workTicket: request.workTicket)
         }
         #if os(iOS)
         .task(id: shortcutRouter.pending) { @MainActor in
@@ -2649,6 +2716,18 @@ struct ConnectionView: View {
         #endif
         #if os(iOS)
         .modifier(PhoneCountdownHost(phone: AttentionPhone.shared!, workspace: confirmedOrigin))
+        .onReceive(NotificationCenter.default.publisher(for: ActivityWidgetData.invalidated)) { _ in
+            PhoneWork.shared.forget()
+        }
+        .onChange(of: showWorkLiveActivity) { _, enabled in
+            if !enabled { PhoneWork.shared.forget() }
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { PhoneWork.shared.revalidate() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            PhoneWork.shared.background()
+        }
         .onReceive(NotificationCenter.default.publisher(for: WorkspaceNotifications.opened)) { _ in openNoticeWorkspace() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { NotificationCenter.default.post(name: WidgetCredentialStore.resumeRenewal, object: nil) }
@@ -2658,6 +2737,10 @@ struct ConnectionView: View {
         .onOpenURL { url in
             #if os(iOS)
             if AttentionPhone.shared?.open(url) == true { return }
+            if let ticket = LiveRoute.workTicket(url) {
+                if let route = PhoneWork.shared.destination(ticket) { queueShortcut(route, workTicket: ticket) }
+                return
+            }
             if let id = LiveRoute.joinID(url) {
                 if let join = LiveActivityController.joinURL(id) { openURL(join) }
                 return
@@ -3169,6 +3252,14 @@ struct ConnectionView: View {
                 workspaceDirectoryHeading
                 #if os(iOS)
                 workspaceDirectoryRows(widgetNotice: widgetNotice(for: endpoint))
+                Toggle(isOn: $showWorkLiveActivity) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Live Activities for work")
+                        Text("Show longer work on the Lock Screen without names or messages. Updates pause when you leave the app.")
+                            .font(.footnote).foregroundStyle(ConnectionPalette.muted)
+                    }
+                }
+                .connectionPanel()
                 #else
                 workspaceDirectoryRows()
                 if showsWidgetBackendNotice(endpoint, revision: loadRevision) {
@@ -4401,6 +4492,9 @@ struct ConnectionView: View {
     }
 
     private func clearWidgetActivity() {
+        #if os(iOS)
+        PhoneWork.shared.forget()
+        #endif
         _ = WidgetCredentialStore.clearShared()
         ActivityWidgetData.reload()
     }
@@ -4813,6 +4907,8 @@ struct ConnectionView: View {
 
 private struct NativePromptSheet: View {
     @Bindable var composer: NativePromptComposer
+    let workspaceMatches: Bool
+    let refresh: () -> Void
     let openWorkspace: () -> Void
     let openChat: (NativePromptRequest) -> Void
     var inline = false
@@ -4827,12 +4923,17 @@ private struct NativePromptSheet: View {
                 connectionSheetHeader(inline ? "Quick Chat" : "Write to a Heinzel") {
                     connectionIconButton("xmark", label: "Close") { close() }
                 }
-                if composer.scope == nil {
+                if !workspaceMatches {
+                    ContentUnavailableView("Open the widget’s workspace", systemImage: "link",
+                                           description: Text("This widget’s Heinzel belongs to another workspace."))
+                    Button("Open Workspaces", action: openWorkspace).prominentButtonStyle()
+                } else if composer.scope == nil {
                     ContentUnavailableView("Open a workspace first", systemImage: "link",
                                            description: Text(composer.message ?? "Connect to your workspace to choose a Heinzel."))
                     Button("Open Workspace", action: openWorkspace).prominentButtonStyle()
                 } else {
                     recipient
+                        .disabled(composer.sending)
                     if !composer.catalogAvailable {
                         Text("Heinzels are temporarily unavailable. Your draft is still here.")
                             .font(.footnote).foregroundStyle(ConnectionPalette.warning)
@@ -4849,13 +4950,16 @@ private struct NativePromptSheet: View {
                                 .scrollContentBackground(.hidden)
                                 .frame(minHeight: inline ? 100 : 160, maxHeight: inline ? 160 : 260)
                                 .focused($editing)
-                                .disabled(composer.pending != nil)
+                                .disabled(composer.pending != nil || composer.sending)
                                 .accessibilityLabel("Message")
                                 .accessibilityIdentifier("nativePromptText")
                         }
                         .padding(8)
                         .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
                         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(ConnectionPalette.rule) }
+                        #if os(macOS)
+                        QuickChatAttachment(composer: composer)
+                        #endif
                         if composer.text.unicodeScalars.count > 32_000 {
                             Text("Keep the message under 32,000 characters.")
                                 .font(.footnote).foregroundStyle(ConnectionPalette.warning)
@@ -4878,6 +4982,7 @@ private struct NativePromptSheet: View {
                     } else {
                         Button {
                             editing = false
+                            refresh()
                             composer.startSend()
                         } label: {
                             HStack(spacing: 8) {
@@ -4913,7 +5018,7 @@ private struct NativePromptSheet: View {
             .frame(maxWidth: .infinity)
         }
         // The field is there only once a workspace is known, so the keyboard waits for that, not for the sheet.
-        .onChange(of: composer.scope == nil, initial: true) { _, missing in
+        .onChange(of: composer.scope == nil || !workspaceMatches, initial: true) { _, missing in
             guard !missing, composer.pending == nil else { return }
             editing = true
             Task {
@@ -4960,6 +5065,13 @@ private struct NativePromptSheet: View {
     private var recipient: some View {
         if let request = composer.pending {
             LabeledContent("To", value: request.recipientName)
+        } else if composer.widgetTarget != nil {
+            if let chosen = composer.roster.first {
+                LabeledContent("To", value: chosen.name)
+            } else if composer.catalogAvailable {
+                Text("This Heinzel is unavailable. Edit the widget to choose another.")
+                    .font(.callout).foregroundStyle(ConnectionPalette.warning)
+            }
         } else if composer.roster.isEmpty && composer.search.isEmpty && composer.page == 0 {
             VStack(alignment: .leading, spacing: 8) {
                 Text("No Heinzels available yet").font(.headline)

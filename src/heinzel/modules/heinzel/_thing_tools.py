@@ -160,6 +160,8 @@ class Things:
         model: "Model",
         rights: "TurnDataRights | None",
         room: int = FILES,
+        *,
+        file_destination: str = "",
     ) -> None:
         """Hold what the chat has, and what this message takes along; nothing is opened yet.
 
@@ -167,7 +169,9 @@ class Things:
         """
         self._crud, self._room = crud, room
         self._hears_all = rights is not None and rights.hears_what_was_read()
-        self._journal, self._ids, self._events = ThingJournal(crud, session), message.attachment_ids, events
+        self._journal = ThingJournal(crud, session, file_destination=file_destination or "")
+        self._ids, self._events = message.attachment_ids, events
+        self._journal.check_destination(self._ids)
         self._message, self._text = f"message-{message.id}", message.text
         self.message_points: list[Pointed] = (
             getattr(message, "pointed", None) or []
