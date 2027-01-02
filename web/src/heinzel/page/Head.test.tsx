@@ -373,6 +373,68 @@ describe("saving a look", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
+  async function blueWithLaggingPage(refuseGreen = false) {
+    const hz = oneHeinzel();
+    let answerBlue: () => void = () => {};
+    const blue = new Promise<void>((ready) => {
+      answerBlue = ready;
+    });
+    mockApi({
+      "/api/heinzel/profile": async (request: Request) => {
+        const body = (await request.json()) as Sent;
+        if (body.appearance.hat === "blue") await blue;
+        if (refuseGreen && body.appearance.hat === "green") return { status: 400, body: { error: "Refused" } };
+        return hz.save(body);
+      },
+    });
+    let deliver: (next: typeof snapshot) => void = () => {};
+    const { container } = renderPage(
+      <LaggingPage
+        bind={(send) => {
+          deliver = send;
+        }}
+      />,
+    );
+    const { panel } = await editor();
+    const radio = (name: string) => panel.getByRole("radio", { name });
+    const figure = () => container.querySelector('svg[data-view="full"]');
+    await user.click(radio("Rust"));
+    await waitFor(() => expect(hz.now.appearance?.hat).toBe("rust"));
+    act(() => deliver(hz.now));
+    await user.click(radio("Blue"));
+    expect(radio("Blue")).toBeChecked();
+    await act(async () => answerBlue());
+    await waitFor(() => expect(reloadHeld()).toBe(false));
+    expect(hz.now.appearance?.hat).toBe("blue");
+    expect(figure()).toHaveAttribute("data-hat", "blue");
+    expect(radio("Blue")).toBeChecked();
+    return { hz, deliver, radio, figure };
+  }
+
+  it("keeps the saved blue hat and Undo while the page still has the rust one", async () => {
+    const { hz, deliver, figure } = await blueWithLaggingPage();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(hz.now.appearance?.hat).toBe("rust"));
+    hz.elsewhere({ hat: "green" });
+    act(() => deliver(hz.now));
+    expect(figure()).toHaveAttribute("data-hat", "green");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("keeps last acknowledged blue after a later rejected change", async () => {
+    const { hz, deliver, radio, figure } = await blueWithLaggingPage(true);
+    await user.click(radio("Green"));
+    await screen.findByRole("alert");
+    expect(hz.now.appearance?.hat).toBe("blue");
+    expect(figure()).toHaveAttribute("data-hat", "blue");
+    expect(radio("Blue")).toBeChecked();
+    const other = { ...snapshot, session_id: "another-session", name: "Ada" };
+    act(() => deliver(other));
+    expect(screen.getByRole("heading", { name: "Ada" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(figure()).not.toHaveAttribute("data-hat", "blue");
+  });
+
   it("keeps Young in Undo when the older Baby snapshot arrives before the next press", async () => {
     let resolve: () => void = () => {};
     const promise = new Promise<void>((ready) => {

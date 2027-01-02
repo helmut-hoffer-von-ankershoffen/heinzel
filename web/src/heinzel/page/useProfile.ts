@@ -66,14 +66,18 @@ function count(by: 1 | -1) {
 }
 registerReloadHold(() => unanswered > 0);
 
-export function useProfile(snapshot: Snapshot) {
+export function useProfile(page: Snapshot) {
+  // Mutation data is replaced by the next press, even if it fails before the page catches up.
+  const [acknowledged, setAcknowledged] = useState<Snapshot | null>(null);
+  const snapshot =
+    acknowledged?.session_id === page.session_id && acknowledged.profile_revision > page.profile_revision
+      ? acknowledged
+      : page;
   const { session_id: sessionId, profile_revision: revision } = snapshot;
   const client = useQueryClient();
   // The next press can arrive before the query reflects this one. If another snapshot arrives first, keep the
   // newest pending choice on its own parts and take the other parts from that snapshot.
   const [preview, setPreview] = useState<{ snapshot: Snapshot; shown: Profile; sent: Sent } | null>(null);
-  const profile = profileOf(snapshot);
-  const shown = preview ? (preview.snapshot === snapshot ? preview.shown : putOn(profile, preview.sent)) : profile;
   const [steps, setSteps] = useState<readonly Step[]>([]);
   /** Why the last press was not saved, and the revision of the look these words stand beside. */
   const [failure, setFailure] = useState<{ words: string; revision: number } | null>(null);
@@ -125,11 +129,14 @@ export function useProfile(snapshot: Snapshot) {
     takes: async (now) => {
       // A read that began before the press would bring the old look back: it is asked anew.
       await client.cancelQueries({ queryKey: keys.heinzel.session(sessionId), exact: true });
+      setAcknowledged((last) => (last && last.profile_revision >= now.profile_revision ? last : now));
       takeSnapshot(client, now);
       void heinzelChanged(client, [sessionId]);
     },
     refused: () => heinzelChanged(client, [sessionId]),
   });
+  const profile = profileOf(snapshot);
+  const shown = preview ? (preview.snapshot === snapshot ? preview.shown : putOn(profile, preview.sent)) : profile;
   // The words go when a newer look is there.
   if (failure && revision > failure.revision) setFailure(null);
   const put = (step: Omit<Sent, "request">) => {
