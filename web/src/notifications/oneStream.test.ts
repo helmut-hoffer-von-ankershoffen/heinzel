@@ -183,6 +183,11 @@ it("tells a window that opens later what a stream of its own would have begun wi
   await expect.poll(() => first.update, poll).toBe(1);
   const second = await open();
   expect([first.update, second.update]).toEqual([1, 1]);
+  const third = await open();
+  // Only another follower could hear a replay sent to everyone. Wait for the next broadcast on both channels.
+  last().say(news(1001));
+  await expect.poll(() => [second.heard, third.heard], poll).toEqual([[1001], [1001]]);
+  expect([first.update, second.update, third.update]).toEqual([1, 1, 1]);
 });
 
 it("lets a window ask for what it missed when the others have heard more", async () => {
