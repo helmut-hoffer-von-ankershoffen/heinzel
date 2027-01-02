@@ -11,7 +11,7 @@ import { AsOf } from "@/calendar/AsOf";
 import { CalendarLink, DayWeek, eventKey, useView, useWeek } from "@/calendar/DayWeek";
 import { EventDetail, useEventDetail } from "@/calendar/EventDetail";
 import { GlanceSections } from "@/calendar/GlanceSections";
-import { MeetingCards, MeetingProvider, useMeetingContext } from "@/calendar/MeetingCards";
+import { MeetingCards, MeetingCardsLoading, MeetingProvider, useMeetingContext } from "@/calendar/MeetingCards";
 import { httpsOnly } from "@/calendar/meetings";
 import { confirmSchedule } from "@/chat/AgentScheduleReview";
 import { useMenuBarWidgets } from "@/components/Contributions";
@@ -140,6 +140,19 @@ export async function decideSchedule(
 
 function Page({ layout }: { layout: SectionsLayout }) {
   const state = useMeetingContext();
+  const [agendaPress, setAgendaPress] = useState<number | null>(null);
+  useEffect(() => {
+    const end = ({ pointerId }: PointerEvent) => setAgendaPress((held) => (held === pointerId ? null : held));
+    const clear = () => setAgendaPress(null);
+    window.addEventListener("pointerup", end, true);
+    window.addEventListener("pointercancel", end, true);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("pointerup", end, true);
+      window.removeEventListener("pointercancel", end, true);
+      window.removeEventListener("blur", clear);
+    };
+  }, []);
   const client = useQueryClient();
   const [panel, setPanel] = useState<{ shown: boolean; meetings: string[]; plugins: string[] | null }>({
     shown: true,
@@ -155,17 +168,20 @@ function Page({ layout }: { layout: SectionsLayout }) {
   const needs = useNeeds(panel.shown);
   const shownNeeds = useRef<NeedItem[]>([]);
   shownNeeds.current = needs.data ?? [];
+  // An initial meetings answer can resize the card above a row before the browser delivers its click.
+  const layoutCards = agendaPress === null ? state?.cards : undefined;
   const url = (() => {
     const web = week.data?.web;
     if (web) {
       const today = new Date().toLocaleDateString("en-CA", { timeZone: week.data?.timezone ?? undefined });
       return httpsOnly(view === "today" ? (web.days[today] ?? web.week) : web.week);
     }
-    return httpsOnly(state?.cards?.web_today);
+    return httpsOnly(layoutCards?.web_today);
   })();
   usePanelEvents((detail) => {
     const meetings = sectionIds(detail.meetings, "meetings");
     const plugins = sectionIds(detail.plugins, "plugins");
+    if (detail.shown === false) setAgendaPress(null);
     if (typeof detail.shown === "boolean" || meetings || plugins)
       setPanel((current) => ({
         shown: detail.shown ?? current.shown,
@@ -232,19 +248,27 @@ function Page({ layout }: { layout: SectionsLayout }) {
         ) : (
           showMeetings && (
             <MenuBarBoundary name={t("calendar.window.meetings")}>
-              <MeetingCards variant="window" />
+              {agendaPress === null ? <MeetingCards variant="window" /> : <MeetingCardsLoading />}
             </MenuBarBoundary>
           )
         )}
         {showCalendar && (
           <MenuBarBoundary name={t("calendar.title")}>
-            <section aria-label={t("calendar.title")} className="space-y-1">
+            <section
+              aria-label={t("calendar.title")}
+              className="space-y-1"
+              onPointerDownCapture={(press) => {
+                if (!press.isPrimary || press.button !== 0) return;
+                const eventRow = press.target instanceof Element && press.target.closest("[data-calendar-event]");
+                setAgendaPress(state?.query.isPending && eventRow ? press.pointerId : null);
+              }}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-[13px] font-medium tracking-wide uppercase">
                   {t("calendar.title")}
-                  {!!cards?.unanswered && (
+                  {!!layoutCards?.unanswered && (
                     <span className="ml-2 normal-case">
-                      {t("calendar.answer.waiting", { count: cards.unanswered })}
+                      {t("calendar.answer.waiting", { count: layoutCards.unanswered })}
                     </span>
                   )}
                 </h2>
@@ -252,7 +276,7 @@ function Page({ layout }: { layout: SectionsLayout }) {
                   week={week.data}
                   view={view}
                   offset={0}
-                  fallback={url ? { label: state?.cards?.web_label, url } : null}
+                  fallback={url ? { label: layoutCards?.web_label, url } : null}
                 />
               </div>
               <AsOf since={read.since} zone={week.data?.timezone ?? null} />
