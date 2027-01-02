@@ -176,6 +176,8 @@ try {
           await page.goto(
             `http://127.0.0.1:${address.port}/e2e/meeting-cards.html?surface=window&mode=${mode}&width=650`,
           );
+          // The meetings read grows the card above the agenda from its loading line. Wait for that card before aiming.
+          await page.getByText("Nothing until the end of tomorrow.", { exact: true }).waitFor();
           await page.getByRole("button", { name: /Quarterly planning/ }).click({ timeout: 15000 });
           const inline = page.getByRole("dialog", { name: "Quarterly planning" });
           await inline.waitFor();
