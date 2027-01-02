@@ -1,6 +1,6 @@
 """Per-thread CPU clocks for the activity sampler (ADR 0184).
 
-Linux has `time.pthread_getcpuclockid`. macOS has no such call in the standard library and psutil there returns thread
+Linux reads per-thread CPU time by native thread id. On macOS psutil returns thread
 indexes rather than thread ids, so the Mach kernel is asked through `ctypes`: `pthread_mach_thread_np` turns a thread
 id into its Mach port (it checks the id against the live threads and answers 0 for one that is gone), and
 `thread_info(THREAD_BASIC_INFO)` reads its user and system time. Where neither works, the estimated clock answers
@@ -40,17 +40,41 @@ class EstimatedClock:
 
 
 class LinuxClock:
-    """`CLOCK_THREAD_CPUTIME_ID` of another thread, through its POSIX clock id."""
+    """Read the kernel clock by numeric tid. A pthread handle can expire even after a liveness check."""
 
     precision: Precision = "exact"
 
     def cpu(self, ident: int) -> float | None:
-        """User plus system time of the thread `ident`."""
+        """One reading outside a sampling pass."""
+        return self.reader()(ident)
+
+    def reader(self) -> "_LinuxReader":
+        """Resolve Python ids once per sample, before collecting the frames to which CPU is charged."""
+        return _LinuxReader()
+
+
+class _LinuxReader:
+    """Keep the original Thread objects for this pass. Unmanaged frames stay in native/unattributed."""
+
+    def __init__(self) -> None:
+        self.threads = {t.ident: t for t in threading.enumerate() if t.ident is not None}
+
+    def __call__(self, ident: int) -> float | None:
+        thread = self.threads.get(ident)
+        if thread is None or thread.native_id is None or not thread.is_alive():
+            return None
+        # Linux make_thread_cpuclock(tid, CPUCLOCK_SCHED). An exited tid gives a failed
+        # syscall rather than dereferencing a pointer to a freed pthread structure.
+        clock_id = (~thread.native_id << 3) | _PER_THREAD | _SCHED
         try:
-            clock_id: int = getattr(time, "pthread_getcpuclockid")(ident)  # noqa: B009 - absent on macOS
-            return time.clock_gettime(clock_id)
+            seconds = time.clock_gettime(clock_id)
         except (AttributeError, OSError, OverflowError, ValueError):
             return None
+        return seconds if thread.is_alive() else None
+
+
+_PER_THREAD = 4
+_SCHED = 2
 
 
 class _TimeValue(ctypes.Structure):
