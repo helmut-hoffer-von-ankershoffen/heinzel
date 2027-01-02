@@ -93,6 +93,28 @@ struct WidgetRosterTests {
             precondition(WidgetChatPanel.accessibilityLabel(asking, fresh: true) == "Nora, Waiting for you, 2 open asks")
             precondition(WidgetChatPanel.accessibilityLabel(roster[0], fresh: false) == "a, last known: Idle")
         }
+        func testAttentionWithOnlyPartOfTheRoster() {
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            let working = WidgetHeinzel(id: "first", name: "Working", state: "active", activity: "working",
+                                        asks: 0, lastApproved: nil, nextWake: nil)
+            let needsReply = WidgetHeinzel(id: "second", name: "Mika", state: "active", activity: "idle",
+                                          asks: 1, lastApproved: nil, nextWake: nil, says: "Private question")
+            precondition(WidgetChatPanel.prioritized([working, needsReply], now: now).first == needsReply)
+            precondition(!WidgetChatPanel.accessibilityLabel(needsReply, fresh: true, includeWords: false).contains("Private"))
+            precondition(ActivityWidgetData.waitingSummary(["Mika"], atLeast: 3) == "3 wait for you")
+            precondition(ActivityWidgetData.waitingSummary([], atLeast: 1) == "1 waits for you")
+            var asked = needsReply
+            asked.question = true
+            asked.saidAt = now.addingTimeInterval(-3 * 86400).timeIntervalSince1970
+            precondition(asked.waits(at: now) && asked.recentQuestion(at: now) == nil)
+            precondition(!WidgetChatPanel.accessibilityLabel(asked, fresh: true, now: now).contains("Private"))
+            asked.saidAt = now.addingTimeInterval(-60).timeIntervalSince1970
+            precondition(asked.recentQuestion(at: now) == "Private question")
+            let retired = WidgetHeinzel(id: "old", name: "Old", state: "retired", activity: "waiting_for_you",
+                                        asks: 2, lastApproved: nil, nextWake: nil, wants: "An old ask")
+            precondition(!retired.waits(at: now))
+        }
+        testAttentionWithOnlyPartOfTheRoster()
         testMusicChatPanelStatesOrderAndBounds()
         testOnlyAWakeStillAheadIsScheduled()
         testDownloadPhasesReadAsWords()

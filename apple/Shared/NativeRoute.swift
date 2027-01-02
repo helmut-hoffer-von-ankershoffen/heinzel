@@ -200,6 +200,8 @@ struct ShortcutRequest: Equatable {
     let id = UUID()
     let route: NativeRoute
     let origin: URL?
+    /// A Live Activity tap is checked again after any sheet handoff or workspace restore.
+    var workTicket: UUID? = nil
 
     enum Destination: Equatable {
         case current, restore(URL), superseded

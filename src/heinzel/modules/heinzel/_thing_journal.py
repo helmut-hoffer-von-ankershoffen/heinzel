@@ -12,6 +12,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._move_marks",
+    "heinzel.modules.heinzel._picture_destination",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._thing_folder",
 ]
@@ -35,6 +36,7 @@ from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel import _thing_fence as fence
 from heinzel.modules.heinzel import _thing_text as reading
 from heinzel.modules.heinzel._move_marks import MOVED
+from heinzel.modules.heinzel._picture_destination import may_read_picture
 from heinzel.modules.heinzel._point_models import Pointed, places_of
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._thing_folder import to_give
@@ -53,6 +55,7 @@ from heinzel.services.core._private_control import private_directory
 from heinzel.spec._outside_files import ID, OutsideFile, file_id, file_name
 
 if TYPE_CHECKING:
+    from heinzel.modules.heinzel._picture_destination import PictureDestination
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 CAME: Final = "thing.came"
@@ -123,8 +126,9 @@ def told_by_its_bytes(raw: bytes, name: str) -> _Opened:
 class ThingJournal:
     """The files of the Heinzel `session`."""
 
-    def __init__(self, crud: "SessionCrud", session: str) -> None:
+    def __init__(self, crud: "SessionCrud", session: str, *, file_destination: str | None = None) -> None:
         self._crud, self.session = crud, session
+        self._destination = file_destination  # None for the person's view, empty for an unverified model
 
     # What there is ------------------------------------------------------------------------------------------------
 
@@ -162,7 +166,27 @@ class ThingJournal:
                     for key, each in found.items()
                 }
         now = now or datetime.now(UTC)
-        return sorted((each for each in found.values() if (end := goes_at(each)) is None or end > now), key=_when)[::-1]
+        visible = (each for each in found.values() if self._visible(each))
+        return sorted((each for each in visible if (end := goes_at(each)) is None or end > now), key=_when)[::-1]
+
+    def _visible(self, thing: Thing) -> bool:
+        return (
+            self._destination is None
+            or (thing.expected_goes_to is None and thing.expected_destination_id is None)
+            or may_read_picture(thing.expected_destination_id, self._destination)
+        )
+
+    def check_destination(self, sending: Sequence[str]) -> None:
+        """Refuse a queued message before its turn starts if its picture is for a different AI.
+
+        Raises:
+            HeinzelError: If the selected model is not its person's choice for this picture.
+        """
+        if sending:
+            for thing in ThingJournal(self._crud, self.session).all():
+                if thing.file in sending and not self._visible(thing):
+                    msg = f"This picture was shared only with {thing.expected_goes_to}. Select that AI to send it."
+                    raise HeinzelError(msg)
 
     def get(self, file: str) -> Thing:
         """One of its files.
@@ -251,6 +275,7 @@ class ThingJournal:
         *,
         whose: str = "",
         private: bool = False,
+        destination: "PictureDestination | None" = None,
         file: str = "",
         turn: str | None = None,
         rows: bool = False,
@@ -266,8 +291,17 @@ class ThingJournal:
         if not raw or len(raw) > MOST_BYTES:
             why = f"it is larger than {MOST_BYTES // 1024**2} MB" if raw else "it is empty"
             raise fence.UnreadableError(_untaken(name, why))
-        file = file or file_id("here", self.session, _digest(raw))
+        digest = _digest(raw)
+        expected, recipient = destination or (None, None)
+        file = file or (
+            file_id("picture-for", self.session, recipient, digest)
+            if recipient is not None
+            else file_id("here", self.session, digest)
+        )
         for each in self.all():
+            if each.file == file and (each.expected_goes_to, each.expected_destination_id) != (expected, recipient):
+                msg = "A file with a different AI destination already uses this id."
+                raise fence.UnreadableError(msg)
             if each.file == file and self._path(each).is_file():
                 return each
         thing = Thing(
@@ -279,12 +313,17 @@ class ThingJournal:
             whose=whose[:MOST_ABOUT],
             came_at=datetime.now(UTC),
             private=private,
+            expected_goes_to=expected,
+            expected_destination_id=recipient,
         )
         try:
             raw, words, about = _opened(raw, "rows.csv" if rows else name)
         except HeinzelError as exc:
             raise fence.UnreadableError(_untaken(name, str(exc))) from None
         thing = Thing.model_validate(thing.model_dump() | about | {"bytes": len(raw)})
+        if destination is not None and (not destination.id or not destination.label.strip() or thing.kind != "picture"):
+            msg = "Only a picture can be bound to a named AI destination."
+            raise fence.UnreadableError(msg)
         self.has_room(len(raw), name)
         self._store(self._path(thing), raw)
         if words:
@@ -439,6 +478,9 @@ class ThingJournal:
         Raises:
             HeinzelError: If it is no longer there.
         """
+        if not self._visible(thing):
+            msg = "This picture belongs to a different AI destination."
+            raise HeinzelError(msg)
         return self._load(self._path(thing))
 
     def pages(self, thing: Thing) -> list[str]:
@@ -495,7 +537,10 @@ class ThingJournal:
         return cast("Path", owner) / _FOLDER
 
     def _path(self, thing: Thing) -> Path:
-        return self._folder() / f"{thing.file}.{_ENDS[thing.kind]}"
+        # A host from before destination binding must never find these bytes at its ordinary picture path.
+        identity = thing.expected_destination_id or thing.expected_goes_to
+        destination = f".{_digest(identity.encode())}" if identity is not None else ""
+        return self._folder() / f"{thing.file}{destination}.{_ENDS[thing.kind]}"
 
     def _words(self, thing: Thing) -> Path:
         return self._folder() / f"{thing.file}.words"
@@ -598,6 +643,8 @@ def added(thing: Thing, preview: fence.Picture | None = None) -> Added:
     """A file as its person sees it in the chat."""
     return Added(
         id=thing.file,
+        expected_goes_to=thing.expected_goes_to,
+        expected_destination_id=thing.expected_destination_id,
         kind=thing.kind,
         name=thing.name,
         bytes=thing.bytes,

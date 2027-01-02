@@ -51,9 +51,11 @@ If you pick a particular widget or Heinzel, it belongs to that workspace. When y
 open **Workspaces** and choose its Mac. The Lock Screen hides the Mac’s name. **Let my Heinzels choose** follows
 the current workspace instead.
 
-A tap on a Heinzel opens its chat. A tap on **Write to a Heinzel** opens the message field with the keyboard up, for the
-Heinzel you see there; nothing is sent until you tap **Send**. The Lock Screen shows how many wait and who, never what
-they said.
+Tap a Heinzel to open its chat. To choose who a **Write to a Heinzel** widget opens, hold it and tap **Edit Widget**.
+You can choose a different Heinzel for each widget. If you leave it unset, it opens your last conversation.
+
+Tap the widget, type your message in the app and tap **Send**. The Lock Screen shows who is waiting and how many
+messages you have. It hides the text of the messages.
 
 **From my Heinzels** shows new values for up to two weeks without you opening the app, and keeps the other widgets
 going too. Without it, open the app once a day: the widgets and the countdown lose their access after 24 hours. When

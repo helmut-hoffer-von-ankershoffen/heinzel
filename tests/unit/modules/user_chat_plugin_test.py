@@ -7,7 +7,7 @@ command and talks to a fake transport: what a company proxy speaking Anthropic's
 import asyncio
 import contextvars
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import httpx2
 import pytest
@@ -22,9 +22,13 @@ from heinzel import CurrentUser, HeinzelError, ModelOffer, ModelUnavailableError
 from heinzel.kernel import AiModelsSource
 from heinzel.kernel._bindings import CapabilitySettings
 from heinzel.kernel.ai._ai_models import PluginModelChoice
+from heinzel.modules.heinzel import _thing_fence, _thing_models
 from heinzel.modules.heinzel._autonomous_schedule import model_binding_fingerprint
 from heinzel.modules.heinzel._levels import LevelChange
 from heinzel.modules.heinzel._models import HeinzelSettings
+from heinzel.modules.heinzel._picture_destination import destination_of
+from heinzel.modules.heinzel._session_models import MessageRequest
+from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
@@ -128,6 +132,58 @@ def test_a_chat_turn_runs_on_the_plugins_model_without_claude_code(tmp_path):
     assert plugin.built == ["fast"]
     assert [(u.cause, u.access, u.model, u.cost_usd) for u in usage] == [("chat", "acme", "fast", None)]
     assert usage[0].input_tokens > 0
+
+
+def test_changed_plugin_destination_cannot_receive_an_already_accepted_screenshot(tmp_path, monkeypatch):
+    photo = b"\xff\xd8\xffsample"
+    monkeypatch.setattr(_thing_models, "users_feature_enabled", lambda _: True)
+    monkeypatch.setattr(_thing_fence, "picture", lambda *_: _thing_fence.Picture(photo, 1, 1))
+    seen = []
+
+    def respond(messages, info):
+        seen.extend(messages)
+        return answer(messages, info)
+
+    current = CurrentUser(tmp_path / "identity")
+    with current.local("cli"):
+        current, crud, _ = setup_chat(current)
+        session = crud.new_chat("pictures").session_id
+        plugin = Plugin(model_factory=lambda name: FunctionModel(respond, model_name=name))
+        common = "https://example.org/" + "a" * 80
+        plugin.goes_to = common + "/first"
+        chat = service(crud, current, plugin, Settings(), [])
+        chosen = chat.plugin_selected(session)
+        assert chosen.destination.label == common[:80]
+        assert chosen.destination.id != destination_of(replace(chosen.source, name="other-adapter")).id
+        assert chosen.destination.id != destination_of(replace(chosen.source, distribution="other-plugin")).id
+        picture = ThingJournal(crud, session).take(photo, "screen.jpg", "chat", destination=chosen.destination)
+        crud.accept(session, MessageRequest(request_id="screen", text="What is this?", attachment_ids=[picture.file]))
+        plugin.goes_to = common + "/second"
+        other = chat.plugin_selected(session)
+        assert other.destination.label == chosen.destination.label
+        assert other.destination.id != chosen.destination.id
+        assert chosen.held() != chat._plugin_held(session)
+        with pytest.raises(HeinzelError, match="shared only with"):
+            asyncio.run(chat.answer(session, "screen"))
+        assert seen == []
+        plugin.goes_to = common + "/first"
+        asyncio.run(chat.answer(session, "screen"))
+
+        def received_picture():
+            return any(
+                photo == getattr(item, "data", None)
+                for msg in seen
+                for part in msg.parts
+                for item in (part.content if isinstance(getattr(part, "content", None), list) else [])
+            )
+
+        assert received_picture()
+        seen.clear()
+        plugin.goes_to = common + "/second"
+        crud.accept(session, MessageRequest(request_id="again", text="What was the previous message?"))
+        asyncio.run(chat.answer(session, "again"))
+        assert seen
+        assert not received_picture()
 
 
 class FullUsageLog(list[UsageEntry]):

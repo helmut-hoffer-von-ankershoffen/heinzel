@@ -23,7 +23,7 @@
         var list = people.prefix(count).enumerated().map { index, one in
             WidgetHeinzel(id: "hz-" + String(repeating: "0", count: 24) + String(format: "%02d", index),
                           name: long ? one.long : one.name, state: "awake", activity: calm && ["waiting_for_you", "stuck"].contains(one.activity) ? "idle" : one.activity,
-                          asks: one.wants.isEmpty || calm ? 0 : 1, lastApproved: nil, nextWake: nil,
+                          asks: one.wants.isEmpty || calm ? 0 : 1, lastApproved: nil, nextWake: index == 5 ? now.addingTimeInterval(3600).timeIntervalSince1970 : nil,
                           portrait: faces ? try? Data(contentsOf: URL(fileURLWithPath: facesDirectory + "/\(index)\(calm ? "-calm" : "").png")) : nil,
                           says: calm && one.question ? "Your seat is booked: the train at 9:12, coach 7." : one.says, saidBy: one.by, saidAt: now.addingTimeInterval(-one.minutes * 60 - age).timeIntervalSince1970,
                           wants: calm ? "" : one.wants, question: calm ? false : one.question,
@@ -36,7 +36,8 @@
                 .init(by: "you", words: "Good, not the early one."),
             ]
         }
-        var data = ActivityWidgetData(awake: count, waiting: 1, updatedAt: now.addingTimeInterval(-age), heinzels: list)
+        let asks = list.filter { ($0.asks ?? 0) > 0 }.count
+        var data = ActivityWidgetData(awake: count, waiting: asks, updatedAt: now.addingTimeInterval(-age), heinzels: list)
         data.workspaceScope = String(repeating: "a", count: 64)
         data.rosterCount = count
         return data
@@ -83,7 +84,7 @@
     static func main() {
         let arguments = CommandLine.arguments
         facesDirectory = arguments[1]
-        let now = Date.now
+        let now = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
         func entry(_ count: Int, age: TimeInterval = 40, long: Bool = false, faces: Bool = true, calm: Bool = false) -> ActivityEntry {
             ActivityEntry(date: now, activity: snapshot(count, now: now, age: age, long: long, faces: faces, calm: calm), fresh: age < 300)
         }
@@ -105,6 +106,7 @@
                 add("list-\(letter)-\(state)", family, HeinzelRosterView(entry: one).paperWidget())
             }
             for (letter, family) in letters.prefix(2) {
+                add("attention-\(letter)-\(state)", family, ActivityWidgetView(entry: one))
                 add("write-\(letter)-\(state)", family, WritePromptWidgetView(entry: one))
                 let chosen = one.activity?.roster.dropFirst(state == "c-five" ? 2 : 0).first
                 let pinned = PinnedHeinzelEntry(date: now, heinzel: chosen, fresh: one.fresh, workspaceScope: one.activity?.workspaceScope,
@@ -126,11 +128,83 @@
             add("standby-\(state)", .systemSmall, ActivityWidgetView(entry: one), container: false)
             #endif
         }
+        let available = entry(5)
+        let scope = available.activity!.workspaceScope!
+        let selected = available.activity!.roster[2].id
+        let write = NativeRoute.writeLink(workspace: scope, id: selected)!
+        precondition(NativeRoute(url: write) == .write(workspace: scope, id: selected))
+        precondition(NativeRoute(url: URL(string: write.absoluteString + "?text=hello")!) == nil)
+        precondition(NativeRoute(url: URL(string: write.absoluteString + "#send")!) == nil)
+        let configured = available.addressed(to: scope + "/" + selected)
+        let foreign = available.addressed(to: String(repeating: "b", count: 64) + "/" + selected)
+        for (letter, family) in letters.prefix(2) {
+            add("write-selected-\(letter)", family, WritePromptWidgetView(entry: configured))
+            add("write-foreign-\(letter)", family, WritePromptWidgetView(entry: foreign))
+        }
+        let sleeping = entry(6)
+        let scheduled = sleeping.addressed(to: scope + "/" + sleeping.activity!.roster[5].id)
+        precondition(scheduled.writeWake == now.addingTimeInterval(3600))
+        var stale = scheduled
+        stale.fresh = false
+        precondition(stale.writeWake == nil)
+        let past = ActivityEntry(date: now.addingTimeInterval(3601), activity: scheduled.activity,
+                                 writeChoice: scheduled.writeChoice, writeRecipient: scheduled.writeRecipient)
+        precondition(past.writeWake == nil)
+        add("write-wake-M", .systemMedium, WritePromptWidgetView(entry: scheduled))
+        for (letter, family) in letters.prefix(2) {
+            add("write-large-type-\(letter)", family,
+                WritePromptWidgetView(entry: entry(6, age: 3600, long: true)).environment(\.dynamicTypeSize, .accessibility5),
+                size: CGSize(width: family == .systemSmall ? 155 : 329, height: 155))
+            add("write-redacted-\(letter)", family, WritePromptWidgetView(entry: configured).redacted(reason: .privacy))
+            add("write-dimmed-\(letter)", family, WritePromptWidgetView(entry: configured).environment(\.isLuminanceReduced, true))
+        }
+        var malformed = available.activity!
+        malformed.workspaceScope = "unknown"
+        add("write-invalid-scope", .systemMedium, WritePromptWidgetView(entry: ActivityEntry(date: now, activity: malformed)))
+        var retired = available.activity!
+        retired.heinzels = [WidgetHeinzel(id: selected, name: "Former recipient", state: "retired", activity: nil,
+                                          asks: nil, lastApproved: nil, nextWake: nil, portrait: nil)]
+        let retiredEntry = ActivityEntry(date: now, activity: retired).addressed(to: scope + "/" + selected)
+        add("write-retired", .systemMedium, WritePromptWidgetView(entry: retiredEntry))
+        var reordered = available.activity!
+        reordered.heinzels?.swapAt(1, 2)
+        add("write-reordered-M", .systemMedium, WritePromptWidgetView(entry: ActivityEntry(date: now, activity: reordered)))
+        add("write-standby-S", .systemSmall, WritePromptWidgetView(entry: available), container: false)
+        let absent = entry(0).addressed(to: scope + "/" + selected)
+        add("write-removed", .systemSmall, WritePromptWidgetView(entry: absent))
+        var partial = ActivityWidgetData(awake: 5, waiting: 3, updatedAt: now, heinzels: [])
+        partial.rosterCount = 5
+        let missing = ActivityEntry(date: now, activity: partial)
+        precondition(missing.waitingCount == 3 && !missing.hasCompleteRoster)
+        partial.heinzels = entry(1).activity?.heinzels
+        precondition(ActivityEntry(date: now, activity: partial).waitingCount == 4, "A chat question is separate from unseen asks")
+        add("attention-M-partial", .systemMedium, ActivityWidgetView(entry: missing))
+        #if os(iOS)
+        add("lock-wide-partial", .accessoryRectangular, ActivityWidgetView(entry: missing), mode: .vibrant, size: CGSize(width: 172, height: 76))
+        for (name, family) in [("circle", WidgetFamily.accessoryCircular), ("wide", .accessoryRectangular), ("line", .accessoryInline)] {
+            add("lock-\(name)-private", family, ActivityWidgetView(entry: entry(5)).redacted(reason: .privacy),
+                mode: .vibrant, size: CGSize(width: family == .accessoryCircular ? 76 : 172, height: family == .accessoryInline ? 26 : 76))
+        }
+        #endif
         for (letter, family) in letters {
             add("tinted-list-\(letter)", family, HeinzelRosterView(entry: entry(15)).paperWidget(), mode: .accented)
         }
         add("tinted-write-M", .systemMedium, WritePromptWidgetView(entry: entry(5)), mode: .accented)
-        add("tinted-one-S", .systemSmall, HeinzelRosterView(entry: entry(5)).paperWidget(), mode: .accented)
+        let tinted = entry(5)
+        let pin = PinnedHeinzelEntry(date: now, heinzel: tinted.activity?.roster.first, fresh: true,
+                                     workspaceScope: tinted.activity?.workspaceScope, updatedAt: now, configured: true)
+        add("tinted-one-S", .systemSmall, PinnedHeinzelView(entry: pin).paperWidget(), mode: .accented)
+        for (letter, family) in letters.prefix(2) {
+            add("tinted-attention-\(letter)", family, ActivityWidgetView(entry: tinted), mode: .accented)
+        }
+        let long = entry(5, age: 3600, long: true)
+        add("attention-S-stale-long", .systemSmall, ActivityWidgetView(entry: long))
+        add("attention-S-stale-accessibility", .systemSmall, ActivityWidgetView(entry: long).environment(\.dynamicTypeSize, .accessibility1))
+        var sparse = entry(15, calm: true).activity!
+        sparse.heinzels?[12].question = nil
+        let incomplete = ActivityEntry(date: now, activity: sparse)
+        precondition(incomplete.hasCompleteRoster && !incomplete.knowsChatQuestions)
+        add("attention-M-partial-words", .systemMedium, ActivityWidgetView(entry: incomplete))
         draw(shots, out: URL(fileURLWithPath: arguments[2]))
         #if os(iOS)
         // Where anybody near can read, a card looks the same with and without the words of the chats (ADR 0194).
@@ -139,8 +213,41 @@
             (.accessoryCircular, CGSize(width: 76, height: 76)), (.accessoryRectangular, CGSize(width: 172, height: 76)),
             (.accessoryInline, CGSize(width: 240, height: 26)), (.systemSmall, size(.systemSmall)),
         ]
+        let another = available.addressed(to: scope + "/" + available.activity!.roster[1].id)
+        precondition(pixels(WritePromptWidgetView(entry: spoken), .systemMedium, size(.systemMedium), container: true)
+            != pixels(WritePromptWidgetView(entry: silent), .systemMedium, size(.systemMedium), container: true),
+            "An unlocked Write card omits what the Heinzel needs")
+        for (_, family) in letters.prefix(2) {
+            let cards = [configured, another].map { WritePromptWidgetView(entry: $0) }
+            let hidden = cards.map { pixels($0.redacted(reason: .privacy), family, size(family), container: true) }
+            let dimmed = cards.map { pixels($0.environment(\.isLuminanceReduced, true), family, size(family), container: true) }
+            precondition(hidden[0] == hidden[1] && dimmed[0] == dimmed[1], "A private Write card identifies its recipient")
+        }
+        for (family, size) in open {
+            precondition(pixels(WritePromptWidgetView(entry: configured), family, size, container: false)
+                == pixels(WritePromptWidgetView(entry: another), family, size, container: false),
+                "A private Write widget reveals its configured recipient")
+        }
         for (family, size) in open {
             precondition(pixels(spoken, family, size) == pixels(silent, family, size), "FAIL words of a chat on \(family)")
+        }
+        for (family, size) in open {
+            let other = entry(4, calm: true)
+            precondition(pixels(ActivityWidgetView(entry: spoken).redacted(reason: .privacy), family, size, container: false)
+                == pixels(ActivityWidgetView(entry: other).redacted(reason: .privacy), family, size, container: false),
+                "FAIL a private attention card reveals who waits on \(family)")
+        }
+        for (family, size) in open where family != .systemSmall {
+            let expected = pixels(LockChatFallback(family: family, locked: true), family, size, container: false)
+            precondition(expected == pixels(ActivityWidgetView(entry: spoken).redacted(reason: .privacy), family, size, container: false),
+                         "FAIL locked fallback replaced with placeholders on \(family)")
+            precondition(expected == pixels(ActivityWidgetView(entry: spoken).environment(\.isLuminanceReduced, true), family, size, container: false),
+                         "FAIL Always-On fallback on \(family)")
+        }
+        for (_, family) in letters.dropFirst() {
+            precondition(pixels(HeinzelRosterView(entry: spoken), family, size(family), container: false)
+                == pixels(HeinzelRosterView(entry: silent), family, size(family), container: false),
+                "FAIL words from the roster with its background removed on \(family)")
         }
         precondition(pixels(spoken, .systemSmall, size(.systemSmall), container: true)
             != pixels(silent, .systemSmall, size(.systemSmall), container: true), "FAIL the check sees no words anywhere")

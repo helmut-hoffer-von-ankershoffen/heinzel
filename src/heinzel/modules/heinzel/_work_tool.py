@@ -94,7 +94,7 @@ class WorkTool:
         thing = self._things.thing(asked.file)
         name, mark = thing.name, GIVEN if thing.came_from == "chat" else STRANGER
         if thing.kind != "folder":
-            raw = self._kept.whole(thing)
+            raw = self._kept.for_work(thing)
             if thing.kind == "picture" and not raw.startswith((b"\x89PNG", b"RIFF")):
                 name = f"{Path(name).stem}.jpg"  # hz keeps a photo as the JPEG it drew of it
         elif not asked.path:

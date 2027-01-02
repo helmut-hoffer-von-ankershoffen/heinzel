@@ -323,6 +323,9 @@ final class PushNotifications {
             }
             center.removeDeliveredNotifications(withIdentifiers: gone.map(\.request.identifier))
         }
+        #if os(iOS)
+        await PhoneWork.shared.refresh(origin: identity.workspace)
+        #endif
     }
 
     /// What an action needs of a push notification's response, read where the system delivers it.

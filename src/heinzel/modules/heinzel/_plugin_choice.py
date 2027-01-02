@@ -1,12 +1,18 @@
 """Which plugin model a chat turn runs on, and what must still hold before each of its requests (ADR 0159)."""
 
-from dataclasses import dataclass
-from typing import Protocol
+__lazy_modules__ = ["heinzel.modules.heinzel._picture_destination"]
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Protocol
 
 from heinzel import ModelOffer
 from heinzel.kernel import AiModelsSource, Effort
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, TurnLevel
 from heinzel.modules.heinzel._models import HeinzelSettings
+from heinzel.modules.heinzel._picture_destination import destination_of
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._picture_destination import PictureDestination
 
 
 class PluginModels(Protocol):
@@ -40,11 +46,19 @@ class PluginTurnChoice:
     level: TurnLevel | None = None
     """What the turn records about its level."""
 
+    destination: "PictureDestination" = field(init=False)
+    """The destination the adapter named when selected, checked again before each model request."""
+
+    def __post_init__(self) -> None:
+        """Pin the destination before building the model or starting any requests."""
+        object.__setattr__(self, "destination", destination_of(self.source))
+
     def held(self) -> tuple[object, ...]:
         """What hz owns and checks before every request of a turn: never the plugin's list, which may change."""
         held = (
             self.source.name,
             self.source.version,
+            self.destination,
             self.setting,
             self.configured_effort,
             self.limits.subscription_budget_mode,

@@ -259,7 +259,7 @@ class Places:
         )
         if where is not None:
             self._heard(self._record(where[0]).mark_of(where[1]))
-        return Source(self.kept.whole(thing), thing.name, thing.file, where, self._newest(where))
+        return Source(self.kept.for_work(thing), thing.name, thing.file, where, self._newest(where))
 
     def _newest(self, where: tuple[str, str] | None) -> str | None:
         """The print of what this talk left at that place last."""

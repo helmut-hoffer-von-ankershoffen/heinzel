@@ -17,6 +17,7 @@ from heinzel.modules.heinzel._chat_places import SWITCHED, off_here
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import Access
 from heinzel.modules.heinzel._job_place_models import MayTools
+from heinzel.modules.heinzel._picture_destination import PictureDestination
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.services.session._tool_places import McpPlace, McpPlaces, Renewed, SignInsNow
@@ -24,7 +25,11 @@ from heinzel.services.session._tool_places import McpPlace, McpPlaces, Renewed, 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
 ALL = frozenset({"private:read", "private:write"})
-CHOSEN = SimpleNamespace(source=None, offer=SimpleNamespace(context_window=200_000))
+CHOSEN = SimpleNamespace(
+    source=None,
+    offer=SimpleNamespace(context_window=200_000),
+    destination=PictureDestination("Example AI", "v1-" + "a" * 64),
+)
 """A model somebody chose, as far as a turn looks at it before its tools."""
 ANSWERS = (SimpleNamespace(system="openai"), lambda: True, None, object())
 PRESSES = {

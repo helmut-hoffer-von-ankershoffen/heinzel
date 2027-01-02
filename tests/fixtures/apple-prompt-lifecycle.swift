@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-struct WidgetHeinzel { let id: String; let name: String }
+struct WidgetHeinzel { let id: String; let name: String; var state = "active" }
 struct CatalogEntry {
     let id: String
     var widgetHeinzel: WidgetHeinzel { WidgetHeinzel(id: id, name: id) }
@@ -13,7 +13,9 @@ struct ActivityWidgetData {
     static func search(scope: String, generation: String, query: String, offset: Int) -> [CatalogEntry] {
         [CatalogEntry(id: "heinzel")]
     }
-    static func find(scope: String, generation: String, id: String) -> CatalogEntry? { CatalogEntry(id: id) }
+    static func find(scope: String, generation: String, id: String) -> CatalogEntry? {
+        generation == "gone" ? nil : CatalogEntry(id: id)
+    }
 }
 enum NativeRoute {
     static func isSessionID(_ value: String) -> Bool { !value.isEmpty }
@@ -48,9 +50,17 @@ enum NativeRoute {
         precondition(link.offer(later, ready: false) == nil && link.queued == later)
         precondition(link.retry(ready: true) == later && link.queued == nil)
         print("PASS: a widget chat link waits for its workspace page and opens once")
+        let work = HeinzelChatRequest(id: "hz-first", workspaceScope: scope, workTicket: UUID())
+        var activeTicket = work.workTicket
+        let permits: (HeinzelChatRequest) -> Bool = { request in
+            request.workTicket == activeTicket && request.id == "hz-first" && request.workspaceScope == scope
+        }
+        precondition(link.offer(work, ready: false, permits: permits) == nil && link.queued == work)
+        activeTicket = nil // The card expired before the page became ready.
+        precondition(link.retry(ready: true, permits: permits) == nil && link.queued == nil)
         let navigation = Navigation()
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PROMPT_TEST_ROOT"]!)
-        let drafts = NativePromptDrafts { NativePromptComposer(storageRoot: root) }
+        let drafts = NativePromptDrafts { NativePromptComposer(storageRoot: root, widgetTarget: $0) }
         let composer = drafts.composer(for: scope)
         precondition(composer === drafts.composer(for: scope))
         precondition(composer !== drafts.composer(for: String(repeating: "b", count: 64)))
@@ -59,7 +69,18 @@ enum NativeRoute {
         composer.prepareCatalog(scope: scope, snapshot: snapshot)
         precondition(composer.roster.first?.id == "heinzel" && composer.pageCount == 1)
         precondition(!drafts.unsent)
-        composer.recipientID = "heinzel"
+        composer.openGenericWrite(lastCorrespondent: "heinzel")
+        precondition(composer.recipientID == "heinzel")
+        // A widget can reopen a Quick Chat draft, but must never transfer it or its attachment.
+        composer.pictureSupport = { _, _ in PromptPictureTarget("Local", "v1-" + String(repeating: "a", count: 64)) }
+        let supportsPicture = await composer.checkScreenshots()
+        precondition(supportsPicture)
+        let picture = Data([137, 80, 78, 71, 13, 10, 26, 10, 0])
+        precondition(composer.attachScreenshot(picture))
+        composer.openGenericWrite(lastCorrespondent: "another")
+        precondition(composer.recipientID == "heinzel" && composer.screenshotData == picture)
+        composer.removeScreenshot()
+        composer.pictureSupport = nil
         composer.text = "Hello"
         precondition(composer.canSend)
         precondition(drafts.unsent, "A restart of the app would lose this text, also with Quick Chat closed")
@@ -75,6 +96,10 @@ enum NativeRoute {
         composer.prepareCatalog(scope: scope, snapshot: snapshot)
         composer.recipientID = "heinzel"
         composer.text = "Hello"
+        composer.openGenericWrite(lastCorrespondent: "another")
+        composer.prepareCatalog(scope: scope, snapshot: snapshot)
+        composer.addressIfOpen("another")
+        precondition(composer.recipientID == "heinzel" && composer.text == "Hello" && composer.canSend)
         // The presenting task may be cancelled when its sheet disappears.
         let presentingTask = Task { @MainActor in
             composer.startSend()
@@ -85,6 +110,7 @@ enum NativeRoute {
         await presentingTask.value
         precondition(composer.sending && !composer.canSend && composer.pending != nil && drafts.unsent)
         let request = composer.pending!
+        precondition(request.recipientID == "heinzel" && request.text == "Hello")
         composer.startSend()
         composer.discardPending()
         precondition(navigation.calls == [request] && composer.pending == request)
@@ -114,7 +140,7 @@ enum NativeRoute {
         recovered.prepare(scope: scope, roster: roster)
         precondition(recovered.pending == nil)
         // A widget names the Heinzel; the sheet opens again on a new message, not on the last one's receipt.
-        composer.address("heinzel")
+        composer.openGenericWrite(lastCorrespondent: "heinzel")
         precondition(!composer.accepted && composer.pending == nil && composer.recipientID == "heinzel" && composer.text.isEmpty)
         composer.text = "Half a sentence"
         composer.addressIfOpen("other")
@@ -152,6 +178,55 @@ enum NativeRoute {
         let clean = NativePromptComposer(storageRoot: root)
         clean.prepare(scope: scope, roster: roster)
         precondition(clean.pending == nil)
+        let target = WidgetPromptTarget(scope: scope, id: "selected")
+        let pinned = drafts.composer(for: target)
+        let second = drafts.composer(for: WidgetPromptTarget(scope: scope, id: "another"))
+        precondition(pinned !== composer && pinned !== second && pinned === drafts.composer(for: target))
+        pinned.prepareCatalog(scope: scope, snapshot: snapshot)
+        pinned.text = "For the selected Heinzel only"
+        precondition(pinned.canSend && pinned.recipientID == target.id && second.text.isEmpty)
+        let directory = root.appendingPathComponent("HeinzelPromptDrafts/").appendingPathComponent(scope).appendingPathComponent(target.id)
+        precondition(!FileManager.default.fileExists(atPath: directory.path))
+        var recent: WidgetPromptTarget?
+        composer.onDelivery = { recent = WidgetPromptTarget(scope: $0, id: $1) }
+        let before = navigation.calls
+        pinned.prepareCatalog(scope: otherScope, snapshot: nil)
+        pinned.startSend()
+        pinned.prepareCatalog(scope: scope, snapshot: ActivityWidgetData(workspaceScope: scope, generation: "gone", roster: roster))
+        pinned.startSend()
+        precondition(!pinned.canSend && navigation.calls == before)
+        pinned.prepareCatalog(scope: scope, snapshot: snapshot)
+        precondition(pinned.canSend && pinned.pending == nil && navigation.calls == before)
+        navigation.continuation = nil
+        pinned.startSend()
+        while navigation.continuation == nil { await Task.yield() }
+        let sent = navigation.calls.last!
+        precondition(navigation.calls.count == before.count + 1 && sent.workspaceScope == scope && sent.recipientID == target.id)
+        precondition(sent.text == "For the selected Heinzel only" && composer.text == "And one more")
+        precondition(recent == nil)
+        navigation.delivered?()
+        precondition(recent == target, "A delivered widget prompt updates the workspace’s recent recipient")
+        navigation.continuation!.resume(returning: .unconfirmed)
+        while pinned.sending { await Task.yield() }
+        let restored = NativePromptComposer(storageRoot: root, widgetTarget: target)
+        restored.prepareCatalog(scope: scope, snapshot: snapshot)
+        precondition(restored.pending == sent && restored.canSend)
+        restored.prepare(scope: scope, roster: [WidgetHeinzel(id: target.id, name: "Former recipient", state: "retired")])
+        precondition(!restored.canSend && restored.pending == sent)
+        restored.prepareCatalog(scope: scope, snapshot: snapshot)
+        precondition(restored.canSend)
+        navigation.continuation = nil
+        restored.navigation = navigation
+        restored.startSend()
+        while navigation.continuation == nil { await Task.yield() }
+        precondition(navigation.calls.count == before.count + 2 && navigation.calls.last == sent)
+        navigation.continuation!.resume(returning: .accepted)
+        while restored.sending { await Task.yield() }
+        let afterRetry = NativePromptComposer(storageRoot: root, widgetTarget: target)
+        afterRetry.prepareCatalog(scope: scope, snapshot: snapshot)
+        precondition(afterRetry.pending == nil && afterRetry.text.isEmpty)
+        second.prepareCatalog(scope: scope, snapshot: snapshot)
+        precondition(second.pending == nil && second.text.isEmpty)
         print("PASS: a widget's message has its Heinzel, waits for the page and makes room for the next")
     }
 }

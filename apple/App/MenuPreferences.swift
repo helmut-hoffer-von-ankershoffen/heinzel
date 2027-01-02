@@ -14,8 +14,48 @@ struct QuickChatShortcut: Codable, Equatable {
         let flags = modifiers
         return "\(flags & UInt32(controlKey) != 0 ? "⌃" : "")\(flags & UInt32(optionKey) != 0 ? "⌥" : "")\(flags & UInt32(shiftKey) != 0 ? "⇧" : "")\(flags & UInt32(cmdKey) != 0 ? "⌘" : "")\(key == 49 ? "Space" : keyName ?? "Custom key")"
     }
+    static let mask = UInt32(cmdKey | optionKey | controlKey | shiftKey)
+    func matches(_ other: Self) -> Bool { key == other.key && modifiers == other.modifiers }
+
     var valid: Bool {
-        key < 128 && modifiers != 0 && modifiers & ~UInt32(cmdKey | optionKey | controlKey | shiftKey) == 0
+        guard key < 128, !(54...63).contains(key), key != 53,
+              modifiers & UInt32(cmdKey | optionKey | controlKey) != 0, modifiers & ~Self.mask == 0 else { return false }
+        // Keep ordinary editing, window management and application switching available in every app.
+        let standardCommands = [kVK_ANSI_A, kVK_ANSI_C, kVK_ANSI_F, kVK_ANSI_G, kVK_ANSI_H, kVK_ANSI_M, kVK_ANSI_N, kVK_ANSI_O,
+                                kVK_ANSI_P, kVK_ANSI_Q, kVK_ANSI_S, kVK_ANSI_V, kVK_ANSI_W, kVK_ANSI_X,
+                                kVK_ANSI_Z, kVK_ANSI_Comma, kVK_ANSI_Period, kVK_Tab]
+        if modifiers == UInt32(cmdKey | shiftKey), [kVK_ANSI_Z, kVK_ANSI_G].contains(Int(key)) { return false }
+        if modifiers == UInt32(cmdKey), standardCommands.contains(Int(key)) { return false }
+        return !(key == 48 && modifiers == UInt32(cmdKey | shiftKey))
+    }
+
+    init(key: UInt32 = 49, modifiers: UInt32 = UInt32(optionKey), keyName: String? = nil) {
+        self.key = key
+        self.modifiers = modifiers
+        self.keyName = keyName
+    }
+
+    init(event: NSEvent) {
+        var modifiers: UInt32 = 0
+        for (flag, carbon) in [(NSEvent.ModifierFlags.command, cmdKey), (.option, optionKey),
+                               (.control, controlKey), (.shift, shiftKey)] where event.modifierFlags.contains(flag) {
+            modifiers |= UInt32(carbon)
+        }
+        // AppKit sets Function on navigation and function keys themselves. For a printable key, Globe/Fn
+        // is an additional modifier Carbon cannot register here. Never silently bind the narrower chord.
+        if event.modifierFlags.contains(.function), event.specialKey == nil {
+            modifiers |= UInt32(kEventKeyModifierFnMask)
+        }
+        let names = [36: "Return", 48: "Tab", 49: "Space", 51: "Delete", 76: "Enter", 114: "Help", 115: "Home",
+                     116: "Page Up", 117: "Forward Delete", 119: "End", 121: "Page Down",
+                     123: "←", 124: "→", 125: "↓", 126: "↑"]
+        let base = event.characters(byApplyingModifiers: []) ?? ""
+        let name: String?
+        if let mapped = names[Int(event.keyCode)] { name = mapped }
+        else if let value = base.unicodeScalars.first?.value, (0xF704...0xF726).contains(value) {
+            name = "F\(value - 0xF704 + 1)"
+        } else { name = base.isEmpty ? nil : base.uppercased() }
+        self.init(key: UInt32(event.keyCode), modifiers: modifiers, keyName: name)
     }
 }
 
@@ -37,6 +77,7 @@ final class MenuPreferences {
     private let system: MenuSystemAdapter
     private var action: (@MainActor () -> Void)?
     private var started = false
+    private var active: QuickChatShortcut?
 
     init(defaults: UserDefaults = .standard, system: MenuSystemAdapter = MacMenuSystemAdapter()) {
         self.defaults = defaults
@@ -44,8 +85,8 @@ final class MenuPreferences {
         if defaults.bool(forKey: "quickChatShortcutDisabled") {
             shortcut = nil
         } else if let data = defaults.data(forKey: "quickChatShortcut"),
-                  let saved = try? JSONDecoder().decode(QuickChatShortcut.self, from: data), saved.valid {
-            shortcut = saved
+                  let saved = try? JSONDecoder().decode(QuickChatShortcut.self, from: data) {
+            shortcut = saved.valid ? saved : nil
         } else {
             shortcut = .standard
         }
@@ -61,18 +102,22 @@ final class MenuPreferences {
 
     func apply(_ choice: QuickChatShortcut?) {
         guard choice?.valid != false else {
-            shortcutMessage = "Choose a key with Command, Option, Control or Shift."
+            shortcutMessage = "Choose a shortcut with Command, Option or Control that leaves standard Mac commands available."
             return
         }
+        guard let action else { return }
         do {
-            try system.unregister()
+            if let choice {
+                if active?.matches(choice) != true { try system.register(choice, action: action) }
+            } else { try system.unregister() }
+            active = choice
             shortcut = choice
             defaults.set(choice == nil, forKey: "quickChatShortcutDisabled")
             defaults.set(choice.flatMap { try? JSONEncoder().encode($0) }, forKey: "quickChatShortcut")
-            if let choice, let action { try system.register(choice, action: action) }
-            shortcutMessage = choice == nil ? "Shortcut off" : "Shortcut active"
+            shortcutMessage = ""
         } catch {
-            shortcutMessage = "Shortcut unavailable. It may be used by macOS or another app. Choose another combination or turn it off. (\(error.localizedDescription))"
+            let preserved = active.map { " \($0.label) is still active." } ?? " Quick Chat has no active shortcut."
+            shortcutMessage = "Shortcut unavailable. Choose another combination." + preserved
         }
     }
 
@@ -84,8 +129,9 @@ final class MenuPreferences {
         refreshLogin()
     }
     func stop() {
-        do { try system.unregister() }
+        do { try system.unregister(); active = nil }
         catch { shortcutMessage = "Could not release shortcut: \(error.localizedDescription)" }
+        action = nil
         started = false
     }
 }
@@ -102,33 +148,68 @@ final class MacMenuSystemAdapter: MenuSystemAdapter {
             guard status == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
             self.hotKey = nil
         }
-        if let handler {
-            let status = RemoveEventHandler(handler)
-            guard status == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
-            self.handler = nil
-        }
         action = nil
+        // Once the key is released the choice is off. Keep the handler reference if Carbon needs a later retry.
+        if let handler, RemoveEventHandler(handler) == noErr { self.handler = nil }
+    }
+
+    private static let signature: OSType = 0x485A5143
+    private var registration: UInt32 = 0
+
+    static func usesSystemShortcut(_ shortcut: QuickChatShortcut, hotKeys: [[String: Any]]) -> Bool {
+        hotKeys.contains { row in
+            guard row[kHISymbolicHotKeyEnabled] as? Bool == true,
+                  (row[kHISymbolicHotKeyCode] as? NSNumber)?.uint32Value == shortcut.key,
+                  let flags = (row[kHISymbolicHotKeyModifiers] as? NSNumber)?.uint32Value else { return false }
+            return flags & QuickChatShortcut.mask == shortcut.modifiers
+        }
     }
 
     func register(_ shortcut: QuickChatShortcut, action: @escaping @MainActor () -> Void) throws {
-        try unregister()
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let installed = InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
-            guard let context else { return OSStatus(eventNotHandledErr) }
-            MainActor.assumeIsolated {
-                Unmanaged<MacMenuSystemAdapter>.fromOpaque(context).takeUnretainedValue().action?()
-            }
-            return noErr
-        }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
-        guard installed == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(installed)) }
-        self.action = action
-        let status = RegisterEventHotKey(shortcut.key, shortcut.modifiers,
-                                        EventHotKeyID(signature: 0x485A5143, id: 1),
-                                        GetApplicationEventTarget(), 0, &hotKey)
-        guard status == noErr else {
-            try unregister()
-            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        var symbolic: Unmanaged<CFArray>?
+        let read = CopySymbolicHotKeys(&symbolic)
+        guard read == noErr, let rows = symbolic?.takeRetainedValue() as? [[String: Any]],
+              !Self.usesSystemShortcut(shortcut, hotKeys: rows) else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(eventHotKeyExistsErr))
         }
+        if handler == nil {
+            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            let installed = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+                guard let context, let event else { return OSStatus(eventNotHandledErr) }
+                var key = EventHotKeyID()
+                let result = GetEventParameter(event, UInt32(kEventParamDirectObject), UInt32(typeEventHotKeyID),
+                                               nil, MemoryLayout<EventHotKeyID>.size, nil, &key)
+                guard result == noErr else { return result }
+                return MainActor.assumeIsolated {
+                    let owner = Unmanaged<MacMenuSystemAdapter>.fromOpaque(context).takeUnretainedValue()
+                    guard owner.hotKey != nil, key.signature == MacMenuSystemAdapter.signature, key.id == owner.registration else {
+                        return OSStatus(eventNotHandledErr)
+                    }
+                    if let recorder = NSApp.keyWindow?.firstResponder as? ShortcutRecorder.Recorder, recorder.recording {
+                        recorder.finish()
+                    } else { owner.action?() }
+                    return noErr
+                }
+            }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
+            guard installed == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(installed)) }
+        }
+        // Acquire the replacement first. A conflict leaves the previous registration and its action intact.
+        var replacement: EventHotKeyRef?
+        let next = registration &+ 1
+        let status = RegisterEventHotKey(shortcut.key, shortcut.modifiers,
+                                         EventHotKeyID(signature: Self.signature, id: next),
+                                         GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &replacement)
+        guard status == noErr, let replacement else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        if let hotKey {
+            let release = UnregisterEventHotKey(hotKey)
+            guard release == noErr else {
+                UnregisterEventHotKey(replacement)
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(release))
+            }
+        }
+        hotKey = replacement
+        registration = next
+        self.action = action
     }
 
     var loginStatus: String {
@@ -146,39 +227,73 @@ final class MacMenuSystemAdapter: MenuSystemAdapter {
     }
 }
 
+struct QuickChatShortcutSettings: View {
+    let preferences: MenuPreferences
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(preferences.shortcut?.label ?? "Off").font(.headline)
+                    .accessibilityLabel("Quick Chat shortcut, \(preferences.shortcut?.label ?? "off")")
+                Spacer()
+                ShortcutRecorder { preferences.apply($0) }.fixedSize()
+            }
+            Text(preferences.shortcutMessage.isEmpty ? "Open Quick Chat from any app." : preferences.shortcutMessage)
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Restore ⌥Space") { preferences.apply(.standard) }
+                Button("Turn Off") { preferences.apply(nil) }.disabled(preferences.shortcut == nil)
+            }
+            .controlSize(.small)
+        }
+    }
+}
+
 struct ShortcutRecorder: NSViewRepresentable {
     let changed: (QuickChatShortcut) -> Void
     func makeNSView(context: Context) -> Recorder { Recorder(changed: changed) }
     func updateNSView(_ view: Recorder, context: Context) { view.changed = changed }
-    final class Recorder: NSTextField {
+    final class Recorder: NSButton {
         var changed: (QuickChatShortcut) -> Void
+        private(set) var recording = false
         init(changed: @escaping (QuickChatShortcut) -> Void) {
             self.changed = changed
             super.init(frame: .zero)
-            placeholderString = "Click, then press shortcut"
-            isEditable = false
-            setAccessibilityLabel("Record the global shortcut for the menu bar panel")
+            title = "Record Shortcut…"
+            bezelStyle = .rounded
+            target = self
+            action = #selector(beginRecording)
+            setAccessibilityHelp("Press to record the global Quick Chat shortcut. Escape cancels.")
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
         override var acceptsFirstResponder: Bool { true }
-        override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
+        @objc private func beginRecording() {
+            guard window?.makeFirstResponder(self) == true else { return }
+            recording = true
+            title = "Press a shortcut…"
+        }
+        func finish() {
+            recording = false
+            title = "Record Shortcut…"
+        }
+        override func resignFirstResponder() -> Bool {
+            finish()
+            return super.resignFirstResponder()
+        }
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            guard window?.firstResponder === self else { return false }
+            guard recording, window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
             keyDown(with: event)
             return true
         }
         override func keyDown(with event: NSEvent) {
-            if event.keyCode == 53 { window?.makeFirstResponder(nil); return }
-            let flags = event.modifierFlags
-            var modifiers: UInt32 = 0
-            for (flag, carbon) in [(NSEvent.ModifierFlags.command, cmdKey), (.option, optionKey),
-                                   (.control, controlKey), (.shift, shiftKey)] where flags.contains(flag) {
-                modifiers |= UInt32(carbon)
+            guard recording else { return super.keyDown(with: event) }
+            defer { finish() }
+            guard event.keyCode != 53 else { return }
+            if event.keyCode == 48, event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+                super.keyDown(with: event)
+                return
             }
-            changed(QuickChatShortcut(key: UInt32(event.keyCode), modifiers: modifiers,
-                                      keyName: event.charactersIgnoringModifiers?.uppercased()))
-            stringValue = "\(flags.contains(.control) ? "⌃" : "")\(flags.contains(.option) ? "⌥" : "")\(flags.contains(.shift) ? "⇧" : "")\(flags.contains(.command) ? "⌘" : "")\(event.keyCode == 49 ? "Space" : event.charactersIgnoringModifiers?.uppercased() ?? "Key")"
-            window?.makeFirstResponder(nil)
+            changed(QuickChatShortcut(event: event))
         }
     }
 }

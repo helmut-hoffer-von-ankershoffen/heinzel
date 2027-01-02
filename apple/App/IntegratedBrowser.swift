@@ -248,6 +248,22 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var emptyStatus = "empty"
     private var status: String { selected?.status ?? emptyStatus }
 
+    #if BROWSER_AGENT_TEST_FIXTURE
+    // Compiled only by the isolated WebKit probe. The app always uses the broker it started.
+    var fixtureProxy: ProxyConfiguration?
+    var fixtureMakeBroker: (String?) throws -> BrowserNetwork = BrowserNetwork.init
+    private(set) var fixtureLoadEvents: [String] = []
+    #endif
+
+    private func recordLoad(_ stage: @autoclosure () -> String, error: Error? = nil) {
+        #if BROWSER_AGENT_TEST_FIXTURE
+        guard fixtureLoadEvents.count < 16 else { return }
+        // Only fixed stage names, HTTP status, and framework domain/code. Never error descriptions or userInfo.
+        let failure = error.map { $0 as NSError }
+        fixtureLoadEvents.append(stage() + (failure.map { " \($0.domain) \($0.code)" } ?? ""))
+        #endif
+    }
+
     override init() {
         super.init()
         Self.panes.add(self)
@@ -368,6 +384,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
             let view = try await browser(in: workspace, endpoint: endpoint, revision: revision, tab: tab)
             guard revision == generation, tabs.contains(where: { $0 === tab }) else { return false }
             let navigation = view.load(URLRequest(url: url))
+            recordLoad(navigation == nil ? "navigation nil" : "navigation issued")
             tab.navigationIdentity.attach(navigation, to: attempt)
             if navigation == nil {
                 tab.navigationIdentity.cancel(attempt)
@@ -375,6 +392,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
             }
             return true
         } catch {
+            recordLoad("preparation failed", error: error)
             if revision == generation {
                 tab.navigationIdentity.cancel(attempt)
                 markUnavailable(tab, at: url)
@@ -716,20 +734,35 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     private func prepare(in workspace: WKWebView, endpoint: Endpoint, revision: Int) async throws -> WKWebViewConfiguration {
-        guard try await Self.authenticated(in: workspace, for: endpoint) else {
+        recordLoad("auth started")
+        guard try await authenticated(in: workspace, for: endpoint) else {
             throw URLError(.userAuthenticationRequired)
         }
         guard revision == generation else { throw URLError(.cancelled) }
         let host = endpoint.origin.host()?.lowercased()
         let rules = try await Self.requestRules(excluding: host)
+        recordLoad("rules compiled")
         guard revision == generation else { throw URLError(.cancelled) }
-        let broker = try BrowserNetwork(deniedHost: host)
-        network = broker
-        do {
-            let proxy = try await broker.start()
-            guard revision == generation else { throw URLError(.cancelled) }
+        func configure(_ proxy: ProxyConfiguration) -> WKWebViewConfiguration {
             self.proxy = proxy
             return Self.guestConfiguration(proxy: proxy, rules: rules)
+        }
+        #if BROWSER_AGENT_TEST_FIXTURE
+        if let fixtureProxy {
+            recordLoad("fixture proxy")
+            return configure(fixtureProxy)
+        }
+        recordLoad("constructing broker")
+        let broker = try fixtureMakeBroker(host)
+        #else
+        let broker = try BrowserNetwork(deniedHost: host)
+        #endif
+        network = broker
+        do {
+            recordLoad("starting broker")
+            let proxy = try await broker.start()
+            guard revision == generation else { throw URLError(.cancelled) }
+            return configure(proxy)
         } catch {
             broker.close()
             if revision == generation { network = nil }
@@ -748,20 +781,28 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         return own
     }
 
-    private static func authenticated(in workspace: WKWebView, for endpoint: Endpoint) async throws -> Bool {
+    private func authenticated(in workspace: WKWebView, for endpoint: Endpoint) async throws -> Bool {
         // Use the owning document's current session or pairing credential. The guest never receives it.
-        try await workspace.callAsyncJavaScript("""
-            if (location.origin !== new URL(origin).origin) return false;
+        let result = try await workspace.callAsyncJavaScript("""
+            if (location.origin !== new URL(origin).origin) return "wrong origin";
             const token = sessionStorage.getItem("hz.token") ?? localStorage.getItem("hz.device");
-            if (!token) return false;
-            const response = await fetch(new URL("/api/system/config/show", origin), {
-                headers: { Authorization: "Bearer " + token },
-                cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
-            });
-            if (!response.ok) return false;
-            const report = await response.json();
-            return Array.isArray(report?.settings);
-            """, arguments: ["origin": endpoint.origin.absoluteString], contentWorld: .defaultClient) as? Bool == true
+            if (!token) return "missing credential";
+            try {
+                const response = await fetch(new URL("/api/system/config/show", origin), {
+                    headers: { Authorization: "Bearer " + token },
+                    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
+                });
+                if (!response.ok) return "HTTP " + response.status;
+                const report = await response.json();
+                return Array.isArray(report?.settings) ? true : "invalid report";
+            } catch (error) {
+                return ["AbortError", "TimeoutError", "TypeError", "SyntaxError"].includes(error.name)
+                    ? error.name : "request failed";
+            }
+            """, arguments: ["origin": endpoint.origin.absoluteString], contentWorld: .defaultClient)
+        let accepted = result as? Bool == true
+        recordLoad("auth " + (result as? String ?? (accepted ? "accepted" : "invalid result")))
+        return accepted
     }
 
     static func guestConfiguration(proxy: ProxyConfiguration, rules: WKContentRuleList) -> WKWebViewConfiguration {
@@ -978,6 +1019,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        recordLoad("provisional failure", error: error)
         navigationFailed(webView, navigation: navigation, error: error)
     }
 
