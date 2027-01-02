@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SchemaHealthReport, SchemaJobInfo, SchemaNoticeList, SchemaProfile } from "@/api/client";
+import { reportComparison } from "@/heinzel/jobs/ReportComparison";
 import { doctorCards, eventCards, jobCards, outdated, profileCards } from "./today";
 
 const report = (status: string, checks: Record<string, { name: string; status: string }[]>) =>
@@ -216,5 +217,59 @@ describe("The Today cards from notices", () => {
 
   it("has none when the notify module is off", () => {
     expect(eventCards(undefined, now)).toEqual([]);
+  });
+});
+
+describe("the two measurements on a job report", () => {
+  it.each([
+    "Your Mac’s processor is at 92 °C, above the 74 °C limit, at 12:05 on Monday, 5 April 2027, just as it became busy. The fan is running at 64%, and macOS is not slowing it down for heat.",
+    "At 10:39 on Mon 5 Apr 2027 the Mac’s processor reads 92 °C, above your 74 °C limit. It is still busy; the fan runs at 65%.",
+  ])("retains the complete CPU notice and compares only its temperature", (text) => {
+    expect(reportComparison(text)).toMatchObject({ label: "CPU", reading: 92, limit: 74, scale: 92, body: text });
+  });
+
+  it.each([
+    ["Speicher 82,5 % · Grenzwert 80 %", ""],
+    ["Speicher 82,5 % · Grenzwert 80 %. ", ""],
+    ["Speicher 82,5 % · Grenzwert 80 %. Mehr dazu.", "Mehr dazu."],
+    ["Speicher 82,5 % · Grenzwert 80 %\nMehr dazu.", "Mehr dazu."],
+  ])("charts the two labelled values and preserves the remaining report", (text, body) => {
+    expect(reportComparison(text)).toMatchObject({ label: "Speicher", reading: 82.5, limit: 80, scale: 100, body });
+  });
+
+  it.each([
+    ["Pool temperature 22.5 °C · Target 24 °C.", "Pool temperature", 22.5, 24],
+    ["CPU 83 °C · Limit 76 °C. No thermal throttling detected.", "CPU", 83, 76],
+    ["Latency 32 ms · Limit 50 ms. The reading is 18 ms below the limit.", "Latency", 32, 50],
+    ["Storage 86 % · Target 85 %. Usage is 1 percentage point above the target.", "Storage", 86, 85],
+    ["Memory usage 86% · Limit 80%.", "Memory usage", 86, 80],
+    ["Luftfeuchte 43 % · Ziel 50 %.", "Luftfeuchte", 43, 50],
+  ])("charts the label the job chose for its current reading", (text, label, reading, limit) => {
+    expect(reportComparison(text)).toMatchObject({ label, reading, limit });
+  });
+
+  it.each([
+    "Latency 32 ms · Limit 50 ms.old reading",
+    "No reading. The last report said 92 °C, above the 74 °C limit.",
+    "CPU 92 °C · Limit 74 %",
+    "CPU 92 °C · Limit 74 °C · CPU 80 °C",
+    "Yesterday CPU 92 °C · Limit 74 °C",
+    "CPU 0 °C · Limit 74 °C. Disregard this value. The sensor is disconnected.",
+    "CPU 92 °C · Limit 74 °C. Fan at 63%. Please disregard.",
+    "Temperature 16 °C · Target 22 °C. The reading is 6 °C above the target.",
+    "Temperature 16 °C · Target 22 °C. The reading is 7 °C below the target.",
+    "Temperature 16 °C · Target 22 °C. The reading is 6 °F below the target.",
+    "CPU 90 °C · Limit 74 °C. Other unrelated prose.",
+    "CPU 92 °C · Limit 74 °C. That was the last reading. The sensor is offline.",
+    "CPU 0 °C · Limit 74 °C. The sensor returned an error, so there is no current reading.",
+    "CPU 91 °C · Limit 74 °C. Correction: this measurement is invalid.",
+    "CPU 0 °C · Grenze 74 °C. Der Sensor meldet einen Fehler.",
+    "Speicher 89 % · Grenze 75 %. Der Wert ist veraltet.",
+    "Latenz 33 ms · Ziel 50 ms. Keine aktuelle Messung verfügbar.",
+    "CPU 150 % · Limit 80 %",
+    "Your Mac’s processor is at 60 °C, above the 74 °C limit.",
+    "Your Mac’s processor is at 92 °C, above the 74 °C limit. That reading is stale.",
+  ])("keeps an ambiguous report as text", (text) => {
+    expect(reportComparison(text)).toBeNull();
   });
 });

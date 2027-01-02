@@ -89,15 +89,13 @@ if TYPE_CHECKING:
 
 NAME: Final = "widget"
 _DESCRIPTION: Final = (
-    "Make a widget for your person: a small card that stays on Today, the first page of hz, or in the top bar of its "
-    "window. People also call Today the About page, home or the start page: each of these is Today, so say that it is "
-    "on Today and nothing of another page. Use it whenever they ask for a widget, or for something to stand on Today "
-    "or in the top bar or menu, "
-    "like “create a widget that shows a random number”. Use it too when they ask for a page about something, a "
-    "calculator, a quiz, or a table to sort or filter: that is a page, in the chat. It is there at once. Every wish "
-    "about one that is there is do=change with only what changes: “bigger” is size, “put it in the top menu” is place, "
-    "“from 1 to 6” is from and to, “every ten seconds” is every; “take it off” is do=remove. Don't ask back: choose "
-    "what they did not say. "
+    "Make a widget when asked, on Today (also called About, home or start page) or in the top bar or menu. Say "
+    "Today for that page. A calculator, quiz, sortable table or page starts in chat. Choose what they leave open. "
+    "For an existing widget use do=change with only the changes: “bigger” is size, “put it in the top menu” is "
+    "place, “from 1 to 6” is from and to, “every ten seconds” is every. “Take it off” is do=remove. "
+    "For a series they give you on Today use shows=line, lines oldest first and unit. Compare categories with "
+    "hz-chart kind=bar on a page. For an illustration use a small self-contained SVG with a description, never an "
+    "outside image. Keep the date of an old reading visible. "
     "Notes, dates, job reports and files are read by hz itself: you need no right for them and hear nothing of them."
 )
 _KIT: Final = """
@@ -131,7 +129,8 @@ _KEEPING: Final = (
 )
 _IN_A_RUN: Final = (
     "Say the new value of a widget you made earlier: value for a value, lines for a list, and for a line one more "
-    "point in lines, like “Mon 21: 3”, which goes on at its end. Name the widget. do=list shows which there are."
+    "point in lines, like “Mon 21: 3”, which goes on at its end. Use do=change and name the widget. If the reading "
+    "is missing, skip the update. Never repeat an earlier value as new. do=list shows which there are."
 )
 _CALLED: Final = {
     "random": "Random number",

@@ -77,7 +77,8 @@ _LOOK: Final = (
     "goals: {merged: 10}: a ring that fills up to 10, with the number in it. "
     "zero: {merged: “Nothing merged yet”}: these words instead of a large 0. "
     "ticks: true: each row of the list can be ticked off there. "
-    "small, medium, large …: a look of your own, only after skill make-a-native-widget."
+    "For a custom design first read skill make-a-native-widget. Include both small and medium. A photo in Files "
+    'needs {is: "picture", file: "path in Files", words: "description"} in each, never a URL or HTML.'
 )
 _PUT: Final = (
     "It is on their devices now: where a widget of hz stands already it can be chosen there. Who has none yet holds "

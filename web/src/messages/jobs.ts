@@ -1,5 +1,7 @@
 // Messages of a Heinzel's jobs; assembled in ../i18n.ts (ADR 0039).
 export const jobs = {
+  "jobs.reading.cpu": "CPU",
+  "jobs.reading.limit": "Limit",
   "jobs.when.at": "{days} at {times}",
   "jobs.when.everyDay": "Every day",
   "jobs.when.weekdays": "Weekdays",
