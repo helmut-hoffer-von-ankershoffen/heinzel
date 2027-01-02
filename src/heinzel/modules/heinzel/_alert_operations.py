@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._alert_board",
+    "heinzel.modules.heinzel._alert_controls",
     "heinzel.modules.heinzel._alert_models",
     "heinzel.modules.heinzel._alerts",
     "heinzel.modules.heinzel._job_operations",
@@ -20,6 +21,7 @@ from pydantic import Field
 
 from heinzel import CurrentUser, Kernel, Module, NothingDue
 from heinzel.modules.heinzel._alert_board import FOLDER
+from heinzel.modules.heinzel._alert_controls import SnoozeMinutes
 from heinzel.modules.heinzel._alert_models import AlertRights, AlertsUp, Answer
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._job_operations import Identity, owner_only
@@ -39,16 +41,34 @@ def register_alert_operations(module: Module) -> None:
         return Alerts(kernel, service).up()
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
-    def answer_alerts(
+    def answer_alerts(  # noqa: PLR0913, PLR0917 - the alert and its selected duration
         kernel: Kernel,
         service: SessionCrud,
         current: CurrentUser,
         alert_ids: AlertIds,
-        answer: Annotated[Answer, Field(description="`later` brings them back in ten minutes.")],
+        answer: Annotated[Answer, Field(description="`later` brings them back in ten minutes by default.")],
+        minutes: Annotated[SnoozeMinutes | None, Field(description="The snooze selected on one alert.")] = None,
+        also_later: Annotated[
+            list[str] | None, Field(max_length=50, description="Displayed siblings to snooze with Open.")
+        ] = None,
     ) -> AlertsUp:
-        """Take alerts off your screen, or put them off for ten minutes."""
+        """Dismiss alerts or snooze them for ten minutes or the duration you selected."""
         owner_only(current)
-        return Alerts(kernel, service).answer(alert_ids, answer)
+        return Alerts(kernel, service).answer(alert_ids, answer, minutes, also_later=also_later or ())
+
+    @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
+    def press_alert_button(  # noqa: PLR0913, PLR0917 - a press names just the displayed button and version
+        kernel: Kernel,
+        service: SessionCrud,
+        current: CurrentUser,
+        alert_id: Annotated[str, Field(description="The alert as displayed.")],
+        counter: Annotated[int, Field(ge=0, le=3, description="Counter number, starting at zero.")],
+        button: Annotated[int, Field(ge=0, le=3, description="Button number, starting at zero.")],
+        version: Annotated[int, Field(ge=0, description="The version of the numbers on the screen.")],
+    ) -> AlertsUp:
+        """Change a counter on a visible alert without dismissing or snoozing it."""
+        owner_only(current)
+        return Alerts(kernel, service).press(alert_id, counter, button, version)
 
     @module.operation(private=True, heads=HEADS, audience="everyday")
     def alert_rights(kernel: Kernel, service: SessionCrud, current: CurrentUser, session_id: Identity) -> AlertRights:

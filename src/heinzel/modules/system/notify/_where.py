@@ -11,7 +11,7 @@ __lazy_modules__ = [
 import logging
 from typing import TYPE_CHECKING
 
-from heinzel import Delivery, HeinzelError
+from heinzel import Delivery, HeinzelError, NoticeKind
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system.notify._push_claims import seen
 from heinzel.modules.system.notify._text import event_route
@@ -78,12 +78,13 @@ class Places:
         return pushed
 
     def reaches_a_phone(self) -> bool | None:
-        """Whether a Heinzel's notice can go to an iPhone or iPad as things are set; quiet hours only hold it."""
+        """Whether a Heinzel's notice can go to an iPhone or iPad as things are set now."""
         try:
             if not self.push_feature():
                 return False
             settings = (self._refresh_chat_settings or self._refresh_settings)()
-            return settings.enabled and settings.push and settings.push_heinzel and self.pusher.has_a_phone()
+            wants = settings.wants(NoticeKind.HEINZEL) and settings.pushes(NoticeKind.HEINZEL)
+            return wants and self.pusher.has_a_phone()
         except (HeinzelError, OSError, ValueError):
             return None
 

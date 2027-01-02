@@ -229,6 +229,13 @@ def test_whether_a_phone_is_reached_is_known_before_anything_is_promised(service
     assert service.reaches_a_phone() is False
 
 
+@pytest.mark.parametrize("switch", ["quiet", "heinzel"])
+def test_a_paired_phone_only_counts_when_heinzel_notices_can_reach_it(service, switch):
+    _register(service, Device())
+    service.settings = service.settings.model_copy(update={switch: switch == "quiet"})
+    assert service.reaches_a_phone() is False
+
+
 @pytest.mark.parametrize(("where", "here"), [("phone", 0), ("both", 1)])
 @pytest.mark.parametrize("hours", [1.2, 2, 8, 11])
 def test_what_was_ordered_for_the_phone_goes_there_when_the_computer_wakes(service, relay, popped, where, here, hours):  # noqa: PLR0913, PLR0917 - the case
@@ -250,6 +257,17 @@ def test_when_a_heinzels_notices_are_not_pushed_it_comes_here(service, relay, po
     _order(service, "phone")
     job(service)
     assert (len(popped), alerts(relay)) == (1, 0)
+
+
+def test_open_page_claimed_the_fallback_just_as_the_phone_registered(service, relay):
+    service.watched()
+    _order(service, "phone")
+    [notice] = service.due()
+    _register(service, Device())
+    service.deliver([notice.id], Delivery.WEB)
+    job(service)
+    job(service)
+    assert [push["kind"] for push in relay.pushes] == ["alert"]
 
 
 @pytest.mark.parametrize("page_first", [True, False])

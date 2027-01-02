@@ -1,10 +1,11 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SchemaPushStatus } from "@/api/client";
 import { Providers, queryClient } from "@/app/providers";
 import { expectAccessible, mockApi } from "@/test/render";
 import { PushSettings, registerPush } from "./PushSettings";
+import { usePushRegistration } from "./usePushRegistration";
 
 const KINDS = { draft: true, heinzel: true, failed: true, doctor: true, release: true, plugin: true, calendar: true };
 const base: SchemaPushStatus = {
@@ -23,11 +24,21 @@ const PHONE = {
   linked: true,
 };
 
-function show(initial: Partial<SchemaPushStatus> = {}) {
+function RegistrationProbe() {
+  usePushRegistration();
+  return null;
+}
+
+function show(
+  initial: Partial<SchemaPushStatus> = {},
+  options: { register?: () => unknown; unregister?: () => unknown; watch?: boolean } = {},
+) {
   let status: SchemaPushStatus = { ...base, ...initial };
   const { calls } = mockApi({
     "/api/system/notify/push": () => status,
     "/api/system/notify/push-register": () => {
+      const result = options.register?.();
+      if (result !== undefined) return result;
       status = { ...status, devices: [PHONE] };
       return status;
     },
@@ -36,6 +47,8 @@ function show(initial: Partial<SchemaPushStatus> = {}) {
       return status;
     },
     "/api/system/notify/push-unregister": () => {
+      const result = options.unregister?.();
+      if (result !== undefined) return result;
       status = { ...status, devices: [] };
       return status;
     },
@@ -50,6 +63,7 @@ function show(initial: Partial<SchemaPushStatus> = {}) {
   });
   const view = render(
     <Providers client={queryClient()}>
+      {options.watch && <RegistrationProbe />}
       <PushSettings />
     </Providers>,
   );
@@ -110,12 +124,17 @@ describe("PushSettings", () => {
       "false",
     );
     expect(screen.queryByRole("switch", { name: "Failed runs" })).toBeNull();
+    expect(screen.getByText(/Nothing is sent to the push relay/)).toBeInTheDocument();
+    expect(screen.queryByText(/opening your own workspace registers this device/)).toBeNull();
   });
 
   it("says what a connected phone must do to be listed", async () => {
     show();
     expect(await screen.findByText("No device gets pushes yet.")).toBeInTheDocument();
-    expect(screen.getByText(/allow notifications for Heinzel, and turn on Push to this device/)).toBeInTheDocument();
+    expect(screen.getByText(/opening your own workspace registers this device/)).toBeInTheDocument();
+    expect(screen.getByText("Devices").compareDocumentPosition(screen.getByText("Heinzel notifications"))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 
   it("lists the devices without tokens and forgets one", async () => {
@@ -169,6 +188,187 @@ describe("PushSettings", () => {
     expect(await screen.findByText("iPhone")).toBeInTheDocument();
   });
 
+  it("offers manual setup for a direct remote pairing without iCloud or a location choice", async () => {
+    localStorage.setItem("hz.device", "hzd_direct");
+    const push = vi.fn(async ({ action }: { action: string }) => (action === "enable" ? REGISTRATION : null));
+    Object.assign(window, { heinzelDesktop: { push } });
+    const { user, calls } = show({}, { watch: true });
+    await waitFor(() => expect(push).toHaveBeenCalledWith({ action: "candidate", paired: true }));
+    expect(await screen.findByText(/If you paired directly with a Mac/)).toBeInTheDocument();
+    expect(call(calls, "/api/system/notify/push-register")).toBeUndefined();
+    await user.click(screen.getByRole("button", { name: "Push to this device" }));
+    await waitFor(() => expect(call(calls, "/api/system/notify/push-register")).toBeDefined());
+    expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ action: "automatic" }));
+  });
+
+  it("offers retry when only the app has push on for this device", async () => {
+    const registration = { ...REGISTRATION, device: PHONE.device };
+    const push = vi.fn(async () => registration);
+    Object.assign(window, { heinzelDesktop: { push } });
+    const { user, calls } = show({ devices: [{ ...PHONE, device: REGISTRATION.device }] });
+    const retry = await screen.findByRole("button", { name: "Retry push setup" });
+    expect(screen.queryByRole("button", { name: "Stop pushing to this device" })).toBeNull();
+    expect(screen.getByText("Push setup is unfinished on this device.")).toBeInTheDocument();
+    await user.click(retry);
+    expect(await screen.findByRole("button", { name: "Stop pushing to this device" })).toBeInTheDocument();
+    expect(call(calls, "/api/system/notify/push-register")).toBeDefined();
+    expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ action: "enable" }));
+  });
+
+  it("shows revoked permission and recovers when the phone allows notifications again", async () => {
+    let allowed = false;
+    const push = vi.fn(async () =>
+      allowed ? { ...REGISTRATION, device: PHONE.device } : { device: PHONE.device, permissionNeeded: true },
+    );
+    Object.assign(window, { heinzelDesktop: { push } });
+    const { calls } = show({ devices: [PHONE] }, { watch: true });
+    const guidance = await screen.findByText(/Allow notifications for Heinzel in this device/);
+    expect(screen.getByRole("button", { name: "Stop pushing to this device" })).toBeEnabled();
+    expect(call(calls, "/api/system/notify/push-register")).toBeUndefined();
+    allowed = true;
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(() => expect(call(calls, "/api/system/notify/push-register")).toBeDefined());
+    expect(guidance).not.toBeInTheDocument();
+    expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ action: "enable" }));
+  });
+
+  it("waits for the local stop when the phone cannot read its identity, even after a refresh", async () => {
+    let identity: "ready" | "locked" | "off" = "ready";
+    const push = vi.fn(async ({ action, device }: { action: string; device?: string }) => {
+      if (action === "disable" && device === PHONE.device && identity === "ready") {
+        identity = "off";
+        return { device };
+      }
+      return identity === "ready" ? { ...REGISTRATION, device: PHONE.device } : null;
+    });
+    Object.assign(window, { heinzelDesktop: { push } });
+    const first = show({ devices: [PHONE] });
+    const stop = await screen.findByRole("button", { name: "Stop pushing to this device" });
+    identity = "locked";
+    await first.user.click(stop);
+    expect(await screen.findByRole("alert")).toHaveTextContent("This device hasn’t confirmed");
+    expect(push).toHaveBeenCalledWith({ action: "retire", device: PHONE.device });
+    expect(call(first.calls, "/api/system/notify/push-unregister")).toBeUndefined();
+    first.unmount();
+    identity = "ready";
+    const second = show({ devices: [PHONE] }, { watch: true });
+    const retry = await screen.findByRole("button", { name: "Retry removal" });
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await second.user.click(retry);
+    await screen.findByRole("button", { name: "Push to this device" });
+    expect(identity).toBe("off");
+    expect(call(second.calls, "/api/system/notify/push-unregister")).toBeDefined();
+    expect(call(second.calls, "/api/system/notify/push-register")).toBeUndefined();
+  });
+
+  it("retries a failed removal after reload with the original device and own flag", async () => {
+    let enabled = true;
+    const push = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "disable") {
+        enabled = false;
+        return { device: PHONE.device };
+      }
+      return enabled ? { ...REGISTRATION, device: PHONE.device } : null;
+    });
+    Object.assign(window, { heinzelDesktop: { push } });
+    const first = show({ devices: [PHONE] }, { unregister: () => ({ status: 503, body: {} }) });
+    await first.user.click(await screen.findByRole("button", { name: "Stop pushing to this device" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The workspace hasn’t confirmed removal.");
+    first.unmount();
+    const second = show({ devices: [PHONE] }, { watch: true });
+    const retry = await screen.findByRole("button", { name: "Retry removal" });
+    expect(screen.queryByRole("button", { name: "Push to this device" })).toBeNull();
+    await second.user.click(retry);
+    await screen.findByRole("button", { name: "Push to this device" });
+    expect(screen.queryByText("iPhone")).toBeNull();
+    for (const { calls } of [first, second]) {
+      const forgot = call(calls, "/api/system/notify/push-unregister");
+      expect(forgot && Object.fromEntries(new URL(forgot.url).searchParams)).toEqual({
+        device: PHONE.device,
+        own: "true",
+      });
+      expect(call(calls, "/api/system/notify/push-register")).toBeUndefined();
+    }
+    expect(push.mock.calls.filter(([{ action }]) => action === "disable")).toHaveLength(1);
+  });
+
+  it("can retry a failed setup without asking for permission again", async () => {
+    const registration = { ...REGISTRATION, device: PHONE.device };
+    let local: typeof registration | null = null;
+    const push = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "enable") local = registration;
+      return local;
+    });
+    Object.assign(window, { heinzelDesktop: { push } });
+    const refusal = vi.fn<() => unknown>().mockReturnValueOnce({ status: 503, body: {} });
+    const { user } = show({}, { register: refusal });
+    await user.click(await screen.findByRole("button", { name: "Push to this device" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't set up push. Try again.");
+    const retry = await screen.findByRole("button", { name: "Retry push setup" });
+    await waitFor(() => expect(retry).toBeEnabled());
+    expect(screen.getByText("Push setup is unfinished on this device.")).toBeInTheDocument();
+    expect(screen.queryByText(/opening your own workspace registers this device/)).toBeNull();
+    await user.click(retry);
+    expect(await screen.findByRole("button", { name: "Stop pushing to this device" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(push.mock.calls.filter(([{ action }]) => action === "enable")).toHaveLength(1);
+  });
+
+  it("can cancel unfinished setup and turn off push in the app", async () => {
+    let local = true;
+    const push = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "disable") {
+        local = false;
+        return { device: PHONE.device };
+      }
+      return local ? { ...REGISTRATION, device: PHONE.device } : null;
+    });
+    Object.assign(window, { heinzelDesktop: { push } });
+    const { user, calls } = show();
+    await user.click(await screen.findByRole("button", { name: "Cancel push setup" }));
+    expect(await screen.findByRole("button", { name: "Push to this device" })).toBeInTheDocument();
+    expect(call(calls, "/api/system/notify/push-register")).toBeUndefined();
+    const forgot = call(calls, "/api/system/notify/push-unregister");
+    expect(forgot && new URL(forgot.url).searchParams.get("own")).toBe("true");
+  });
+
+  it("a pending background registration cannot undo canceling setup", async () => {
+    let local = true;
+    const push = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "disable") {
+        local = false;
+        return { device: PHONE.device };
+      }
+      return local ? { ...REGISTRATION, device: PHONE.device } : null;
+    });
+    Object.assign(window, { heinzelDesktop: { push } });
+    let complete!: (answer: SchemaPushStatus) => void;
+    const pending = new Promise<SchemaPushStatus>((resolve) => {
+      complete = resolve;
+    });
+    const register = vi.fn(() => pending);
+    const { user, calls } = show({}, { register, watch: true });
+    await waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    await user.click(await screen.findByRole("button", { name: "Cancel push setup" }));
+    expect(push).not.toHaveBeenCalledWith({ action: "disable", device: PHONE.device });
+    complete({ ...base, devices: [PHONE] });
+    expect(await screen.findByRole("button", { name: "Push to this device" })).toBeInTheDocument();
+    expect(push).toHaveBeenCalledWith({ action: "disable", device: PHONE.device });
+    expect(call(calls, "/api/system/notify/push-unregister")).toBeDefined();
+    expect(register).toHaveBeenCalledTimes(1);
+  });
+
+  it("a removed device needs to be allowed before it can retry", async () => {
+    const push = vi.fn(async () => ({ ...REGISTRATION, device: PHONE.device }));
+    Object.assign(window, { heinzelDesktop: { push } });
+    const { user, calls } = show({ removed: [PHONE] });
+    const allow = await screen.findByRole("button", { name: "Allow iPhone again" });
+    expect(screen.queryByRole("button", { name: "Retry push setup" })).toBeNull();
+    await user.click(allow);
+    expect(await screen.findByRole("button", { name: "Retry push setup" })).toBeInTheDocument();
+    expect(call(calls, "/api/system/notify/push-register")).toBeUndefined();
+  });
+
   it("asks a paired app for a key that may also press its widgets", async () => {
     localStorage.setItem("hz.device", "hzd_paired");
     const push = vi.fn(async () => null);
@@ -192,7 +392,7 @@ describe("PushSettings", () => {
     const { calls, user } = show({ devices: [PHONE] });
     await user.click(await screen.findByRole("button", { name: "Stop pushing to this device" }));
     await waitFor(() => expect(call(calls, "/api/system/notify/push-unregister")).toBeDefined());
-    expect(push).toHaveBeenCalledWith({ action: "disable" });
+    expect(push).toHaveBeenCalledWith({ action: "disable", device: PHONE.device });
     const forgot = call(calls, "/api/system/notify/push-unregister");
     expect(forgot && new URL(forgot.url).searchParams.get("device")).toBe(PHONE.device);
     expect(forgot && new URL(forgot.url).searchParams.get("own")).toBe("true");
@@ -205,7 +405,7 @@ describe("PushSettings", () => {
     Object.assign(window, { heinzelDesktop: { push } });
     const { user } = show({ devices: [PHONE] });
     await user.click(await screen.findByRole("button", { name: "Stop pushing to iPhone" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith({ action: "disable" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith({ action: "disable", device: PHONE.device }));
   });
 
   it("in the app, says why this device can't register", async () => {

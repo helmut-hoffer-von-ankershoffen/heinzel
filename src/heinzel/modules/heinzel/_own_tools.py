@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._alert_word",
+    "heinzel.modules.heinzel._alerts",
     "heinzel.modules.heinzel._answer_said",
     "heinzel.modules.heinzel._job_judged",
     "heinzel.modules.heinzel._job_runs_on",
@@ -19,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_end",
     "heinzel.modules.heinzel._own_entries",
     "heinzel.modules.heinzel._own_journal",
+    "heinzel.modules.heinzel._own_moment",
     "heinzel.modules.heinzel._own_page_tools",
     "heinzel.modules.heinzel._own_reach",
     "heinzel.modules.heinzel._own_schema",
@@ -35,14 +37,16 @@ import json
 import re
 import secrets
 from collections.abc import Callable, Mapping
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime
 from time import monotonic
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 
 from pydantic import BeforeValidator, ConfigDict, Field
 
 from heinzel import HeinzelError, Kernel
+from heinzel.modules.heinzel._alert_controls import AlertScreenOptions
 from heinzel.modules.heinzel._alert_word import asks_sound
+from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._answer_said import is_stray
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_judged import Judged
@@ -66,6 +70,7 @@ from heinzel.modules.heinzel._own_models import (
     OwnWhen,
     Where,
 )
+from heinzel.modules.heinzel._own_moment import moment
 from heinzel.modules.heinzel._own_months import MonthDay
 from heinzel.modules.heinzel._own_page_models import PAGE_FIELDS, PageWish, page_of, watches
 from heinzel.modules.heinzel._own_page_tools import NOT_TYPED, FirstLook, first_look, look_after_pause, look_times
@@ -79,7 +84,7 @@ from heinzel.modules.heinzel._said_changes import one_press
 from heinzel.modules.heinzel._said_language import called, language_of
 from heinzel.modules.heinzel._senses_so import IN_WORDS, Condition, cannot_tell
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._two_places import on_the_clock, person_zone, theirs
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.modules.heinzel._with_sound import refuse_unheard
 from heinzel.services.core import _jobs_changed
 
@@ -92,9 +97,15 @@ if TYPE_CHECKING:
 HAVE: Final = "You have this already"
 """How the answer begins when an entry of the same words and times counts already."""
 _LEFT_OUT: Final = "left out here: it may repeat your person's own data"
-_CLOCK: Final = re.compile(r"(\d{1,2}):(\d{2})")
-_DAY_ONLY: Final = 10
-"""How long a day without a time is, like 2026-12-28."""
+_EN_CONTENT: Final = r"with (?:a|an) (?:short )?[\w-]+"
+_DE_PUSH: Final = r"eine push[- ]?(?:nachricht|benachrichtigung|mitteilung)(?: mit (?:einem|einer) (?:kurzen )?[\w-]+)?"
+_HOURLY_PUSH: Final = re.compile(
+    rf"(?:please )?send me (?:an hourly push notification(?: {_EN_CONTENT})?|a push notification "
+    rf"(?:(?:hourly|every hour)(?: {_EN_CONTENT})?|{_EN_CONTENT} (?:hourly|every hour)))|"
+    rf"(?:bitte )?(?:schicke?|sende) mir "
+    rf"(?:(?:stündlich|jede stunde) {_DE_PUSH}|{_DE_PUSH} (?:stündlich|jede stunde))",
+    re.IGNORECASE,  # Match one direct order in full so conditions and quotations use the ordinary tool path.
+)
 _TIMES: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day", "it_is"}) | PAGE_FIELDS
 _READ_IT: Final = 0.5
 """Seconds in which no model has read an answer and called again."""
@@ -116,7 +127,8 @@ class Wake(PageWish):
 
     model_config = ConfigDict(extra="forbid")
 
-    do: Literal["add", "change", "pause", "resume", "drop", "list"]
+    do: Literal["add", "change", "pause", "resume", "drop", "list", "screen"]
+    screen: AlertScreenOptions | None = None
     entry: str = ""
     what: str | None = Field(default=None, max_length=MAX_WHAT)
     prompt: str | None = Field(default=None, max_length=MAX_PROMPT)
@@ -259,33 +271,6 @@ class Wake(PageWish):
         }
 
 
-def moment(said: str, now: datetime, *, end: bool = False) -> datetime:
-    """A moment somebody names: a day and a time, a time alone (the next one), or with `end` a whole day.
-
-    Without a zone it is on the person's clock (`_two_places`).
-
-    Raises:
-        HeinzelError: If it is none, or has passed.
-    """
-    zone = person_zone()
-    said, here = said.strip().removeprefix("until ").strip(), now.astimezone(zone)
-    if (clock := _CLOCK.fullmatch(said)) is not None and int(clock[1]) < 24 and int(clock[2]) < 60:  # noqa: PLR2004
-        named = on_the_clock(datetime.combine(here.date(), time(int(clock[1]), int(clock[2]))), zone)
-        return named if named > here else on_the_clock(named.replace(tzinfo=None) + timedelta(days=1), zone)
-    try:
-        named = datetime.fromisoformat(said)
-    except ValueError:
-        msg = f"“{said}” is no moment; write it like {here + timedelta(days=1):%Y-%m-%dT%H:%M}"
-        raise HeinzelError(msg) from None
-    if len(said) == _DAY_ONLY:
-        named = named.replace(hour=23, minute=59) if end else named
-    named = (named.astimezone(zone) if named.tzinfo else on_the_clock(named, zone)).replace(second=0, microsecond=0)
-    if named <= here:
-        msg = f"{named:%Y-%m-%dT%H:%M} has passed; it is {here:%Y-%m-%dT%H:%M} now"
-        raise HeinzelError(msg)
-    return named
-
-
 def _again(when: OwnWhen, now: datetime) -> bool:
     """Whether it comes more than once from now on."""
     if when.once is not None or when.count == 1:
@@ -366,10 +351,24 @@ class OwnTools(TriesRules):
             HeinzelError: If it can't be done; the text is for the model.
         """
         rest = dict(arguments)
+        if (
+            rest.get("do") == "add"
+            and self._watched
+            and not self._heard()
+            and _HOURLY_PUSH.fullmatch(" ".join(self._words.split()).rstrip(".!"))
+        ):
+            for name in _TIMES | _ENDS | {"rule", "ends_when", "skill", "with_sound"}:
+                rest.pop(name, None)
+            rest.update(every_minutes=60, tell="every-time", where="phone")
         self._runs_on = None
         if rest.get("do") == "add" or (rest.get("do") == "change" and JUDGED & set(rest)):
             self._runs_on = self._judged.take(rest, self._session)
         said = Wake.model_validate({name: value for name, value in rest.items() if name not in JUDGED})
+        if said.do == "screen" or said.screen is not None:
+            return self._screen(said)
+        return self._schedule(said)
+
+    def _schedule(self, said: Wake) -> str:
         if said.do == "list":
             return self._listed()
         if said.do == "add":
@@ -387,6 +386,19 @@ class OwnTools(TriesRules):
             self._tell_service()
             return "Dropped; it does not come again."
         return self._change(said)
+
+    def _screen(self, said: Wake) -> str:
+        if said.do != "screen" or said.model_fields_set - {"do", "entry", "screen"}:
+            msg = "For an alert screen, use do screen with only entry and screen"
+            raise HeinzelError(msg)
+        if self._kernel is None or not self._watched or not self._words.strip() or self._heard():
+            msg = "Change alert screens in a chat with your person before reading anything from outside"
+            raise HeinzelError(msg)
+        alerts = Alerts(self._kernel, self._crud)
+        if said.screen is None:
+            return "\n".join(alerts.screen_entries(self._session)) or "No authorized alerts or timers."
+        alerts.set_screen(self._session, said.entry, said.screen, self._author(said))
+        return "Alert screen updated."
 
     def came_to[T: Mapping[str, Any]](self, end: T) -> T:
         """Keep how the turn ended, as its answer says it."""
@@ -499,7 +511,12 @@ class OwnTools(TriesRules):
                 msg = f"{THEIRS}: {self._line(each, now)}"
                 raise HeinzelError(msg)
             if each.entry.model_dump(include=same) == entry.model_dump(include=same) and not each.over(now):
-                return f"{HAVE}: {self._line(each, now)}."
+                line = f"{HAVE}: {self._line(each, now)}."
+                if self._watched and entry.where and (entry.where, entry.tell) != (each.entry.where, each.entry.tell):
+                    return f"{line} To deliver as requested, change {each.entry.entry_id} with where and tell."
+                if self._watched and (off := what_is_off(self._kernel, each.entry.tell, each.entry.where)):
+                    return f"{line} {off}"
+                return line
         refuse_unheard(entry, {"with_sound": entry.with_sound})
         self._refuse_never(entry, now)
         self._refuse_unknown(when)
@@ -775,3 +792,6 @@ class OwnTools(TriesRules):
 
 def _bare(text: str) -> str:
     return " ".join(text.split()).rstrip(".")
+
+
+__all__ = ["HAVE", "OwnTools", "Wake", "moment"]

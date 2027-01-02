@@ -4,6 +4,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._alert_html",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._own_models",
@@ -15,6 +16,7 @@ __lazy_modules__ = [
 
 from typing import TYPE_CHECKING, Final, get_args
 
+from heinzel.modules.heinzel._alert_html import MAX_HTML
 from heinzel.modules.heinzel._job_models import Tell, Weekday
 from heinzel.modules.heinzel._one_day import ONE_DAY
 from heinzel.modules.heinzel._own_models import MAX_PROMPT, MAX_WHAT, Where
@@ -33,8 +35,11 @@ _DESCRIPTION: Final = (
     "every hour until six”, “remind me tomorrow at 9” or “ask me every morning”, or as soon as a web page changes, "
     "says something or is down (page). Do it even if you can't see the thing yourself, like a washing machine: ask "
     "your person each time, with tell every-time, and say so. It counts at once. "
+    "For an hourly push with a joke (stündlich eine Push-Nachricht mit einem Witz), add every_minutes 60, tell "
+    "every-time, where phone. In prompt ask yourself to write a fresh joke as the report each time. hz sends it. "
     "Before you speak of your schedule, list it. “Just tomorrow at 8 instead” is change with one_day: every other day "
-    "stays. The times of a job you have are heinzel_change."
+    "stays. The times of a job you have are heinzel_change. To customize an alert or timer your person has already "
+    "authorized, use do screen."
 )
 NOBODY_HOME: Final = "net away"
 """Without a network no wake-up reaches the AI, so the promise to say so could not be kept."""
@@ -47,10 +52,59 @@ def schema(runs: "dict[str, JsonValue]") -> "dict[str, JsonValue]":
         return {"type": "string", **more, "description": said}
 
     fields: dict[str, JsonValue] = {
-        "do": {"type": "string", "enum": ["add", "change", "pause", "resume", "drop", "list"]},
+        "do": {"type": "string", "enum": ["add", "change", "pause", "resume", "drop", "list", "screen"]},
         "entry": text(
             "Which one, by its id from list; not with add. What your person paused, resume only when they ask you to."
         ),
+        "screen": {
+            "type": "object",
+            "description": "Customize an alert or timer already authorized in this chat. Use do screen without "
+            "screen to list their IDs. Then do screen with entry and the complete screen. {} restores defaults.",
+            "properties": {
+                "detail": text("Optional extra line shown in the alert.", maxLength=160),
+                "counters": {
+                    "type": "array",
+                    "maxItems": 4,
+                    "description": "Interactive numbers on this alert. A button adds by default, or sets a number. "
+                    'Example: [{"label":"Glasses","buttons":[{"label":"Drink","by":1},'
+                    '{"label":"Reset","mode":"set","by":0}]}]. '
+                    "Counts last through snoozes. No commands or approvals.",
+                    "items": {
+                        "type": "object",
+                        "required": ["label", "buttons"],
+                        "additionalProperties": False,
+                        "properties": {
+                            "label": text("What is counted", maxLength=36),
+                            "start": {"type": "integer", "minimum": -1000000, "maximum": 1000000},
+                            "buttons": {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": 4,
+                                "items": {
+                                    "type": "object",
+                                    "required": ["label", "by"],
+                                    "additionalProperties": False,
+                                    "properties": {
+                                        "label": text("Short button name", maxLength=36),
+                                        "mode": {"type": "string", "enum": ["add", "set"]},
+                                        "by": {"type": "integer", "minimum": -10000, "maximum": 10000},
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+                "html": text(
+                    "Optional static HTML fragment: tables, sections, inline SVG charts and base64 PNG/JPEG images. "
+                    "Use balanced tags and plain CSS properties in style attributes or a style block. "
+                    "Keep a plain summary in detail. No links, scripts, forms, CSS functions or resource URLs.",
+                    maxLength=MAX_HTML,
+                ),
+                "show_open": {"type": "boolean", "description": "Show Open (default true)."},
+                "choose_snooze": {"type": "boolean", "description": "Offer 5, 10, 15 or 30 minutes (default false)."},
+            },
+            "additionalProperties": False,
+        },
         "what": text(
             f"With add: what you do then, in your person's language, 8 words, never over {MAX_WHAT} letters, without "
             "when, for hz adds that: “looks whether the washing is done”, “asks what you are grateful for”.",
@@ -129,8 +183,8 @@ def schema(runs: "dict[str, JsonValue]") -> "dict[str, JsonValue]":
         "where": {
             "type": "string",
             "enum": list(get_args(Where)),
-            "description": "Where that notification comes, only when your person said so: “on my phone” is phone. "
-            "Otherwise leave it out, and hz picks the place where they are.",
+            "description": "Where that notification comes, only when your person said so: “push notification”, "
+            "“Push-Nachricht” or “on my phone” is phone. Otherwise leave it out and hz picks where it comes.",
         },
         "with_sound": SOUND,
         "skill": text(

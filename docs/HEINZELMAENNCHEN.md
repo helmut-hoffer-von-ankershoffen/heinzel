@@ -318,6 +318,16 @@ later. "New Heinzel" opens the same box for another one, and nothing is made bef
 A card shows the new Heinzel: its name and look, what it is there for, when it works, how it tells you, and what it may
 use. Whatever you did not say, the Heinzel chose, and says so. One press creates it, and its first run starts at once.
 
+In an existing chat, try **"Send me a push notification hourly with a joke."** Each hour the Heinzel writes
+a fresh reply. A job that can read personal data keeps the details in the chat. On your iPhone or iPad, open
+**Settings → Notifications → Push to this device** in the same workspace and allow notifications. If registration
+stopped halfway through, retry it there. With no phone available, the Mac can show the notice instead.
+
+For a one-time alert, try **"Alert me in 90 minutes that my focus time is up."** The Mac checks for due alerts
+each minute. Leave it awake with the background service running. The alert needs no new AI response. Say
+**"Cancel my timer"** in that chat to stop it, or use the Heinzel's page to choose among several timers.
+**Later** postpones an alert by ten minutes. Quiet mode suppresses the popup. Locked devices get a private notice.
+
 Every Heinzel knows how it looks: ask it for the colour of its hat or its boots. "Make it blue", "take the glasses off"
 or "surprise me" changes that at once, and "undo" brings the old look back. Every open window shows it within a second or
 two, wherever you said it: in the chat, inside it, in a terminal or on your phone.

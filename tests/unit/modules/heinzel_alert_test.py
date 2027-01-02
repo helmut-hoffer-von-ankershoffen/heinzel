@@ -374,6 +374,7 @@ def test_only_the_person_answers(desk, who):
     )
     assert {name for name, (asked, _) in operations.items() if asked.get("agents") == "never"} == {
         "answer_alerts",
+        "press_alert_button",
         "end_alert_right",
         "sound_alert_right",
     }
@@ -384,6 +385,11 @@ def test_only_the_person_answers(desk, who):
         pytest.raises(HeinzelError),
     ):
         operations["answer_alerts"][1](desk.house.kernel, desk.house.crud, user, ["alert-1"], "got-it")
+    with (
+        user.using(CallIdentity(user.owner(), who, "x", "hz", ALL)),
+        pytest.raises(HeinzelError),
+    ):
+        operations["press_alert_button"][1](desk.house.kernel, desk.house.crud, user, "alert-1", 0, 0, 0)
 
 
 @pytest.mark.parametrize(("set_to", "served"), [(None, False), ("true", True), ("no such thing", True)])

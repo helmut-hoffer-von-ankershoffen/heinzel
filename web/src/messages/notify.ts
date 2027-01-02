@@ -165,7 +165,10 @@ export const notify = {
   "push.title": "Also on your devices",
   "push.toggle": "Push to your devices",
   "push.help":
-    "Off, nothing goes to the Heinzel push relay; on, it gets each device's Apple push token, an ID for this install and encrypted notices it can't read.",
+    "The relay receives each device’s Apple push token, an installation ID and encrypted notices. It can’t read the notices.",
+  "push.off": "Nothing is sent to the push relay. Turn on push to choose which notifications to send.",
+  "push.here":
+    "If you paired directly with a Mac and Heinzel hasn’t recognized the workspace as yours, choose Push to this device. You can also use it to resume delivery.",
   "push.kinds": "Which notices are pushed",
   "push.kind.draft": "Drafts to approve",
   "push.kind.heinzel": "Heinzel notifications",
@@ -185,7 +188,7 @@ export const notify = {
   "push.devices": "Devices",
   "push.none": "No device gets pushes yet.",
   "push.noneHelp":
-    "A phone connected to this workspace is listed here only after it registered for pushes. On the phone: use a TestFlight or App Store build, allow notifications for Heinzel, and turn on Push to this device in Settings > Notifications of this workspace.",
+    "Open the workspace in the paired Heinzel app. If Apple allows notifications, opening your own workspace registers this device, including through iCloud. For an unrecognized pairing, choose Push to this device in Settings → Notifications.",
   "push.platform.ios": "iPhone or iPad",
   "push.platform.macos": "Mac",
   "push.forget": "Stop pushing to {name}",
@@ -194,6 +197,15 @@ export const notify = {
   "push.allow": "Allow {name} again",
   "push.allowShort": "Allow again",
   "push.register": "Push to this device",
+  "push.setupUnfinished": "Push setup is unfinished on this device.",
+  "push.permissionNeeded": "Allow notifications for Heinzel in this device’s notification settings to receive pushes.",
+  "push.stopFailed": "This device hasn’t confirmed that pushes stopped. Retry removal.",
+  "push.removalFailed": "The workspace hasn’t confirmed removal. Try again.",
+  "push.removalPending": "Removal is unfinished. Retry to stop pushes to this device.",
+  "push.retryRemoval": "Retry removal",
+  "push.retry": "Retry push setup",
+  "push.cancel": "Cancel push setup",
+  "push.registerFailed": "Couldn't set up push. Try again.",
   "push.unregister": "Stop pushing to this device",
   "push.useApp": "Turn on push in the Heinzel app on your iPhone, iPad or Mac. TestFlight and App Store builds only.",
 } as const;

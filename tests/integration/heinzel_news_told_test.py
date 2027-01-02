@@ -22,7 +22,10 @@ from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.ai.access._models import AccessList
 from heinzel.modules.ai.access._service import AccessService
 from heinzel.modules.heinzel import _news_rows, _press_news, _thing_folder
+from heinzel.modules.heinzel._alert_controls import AlertScreenOptions
+from heinzel.modules.heinzel._alert_models import AlertView
 from heinzel.modules.heinzel._alerts import Alerts
+from heinzel.modules.heinzel._change_models import THE_PERSON
 from heinzel.modules.heinzel._news_parts import KINDS, PARTS, QUIET_STORES
 from heinzel.modules.heinzel._news_rows import news_since
 from heinzel.modules.heinzel._note_models import NoteBy
@@ -194,14 +197,33 @@ def _allowed(hands: Hands) -> None:
     hands("skill-allow", name="greet", saw=hands("skill", name="greet").print)
 
 
-def _alerted(hands: Hands) -> None:
+def _garden_alert(hands: Hands, screen: AlertScreenOptions | None = None) -> AlertView:
     alerts, now = Alerts(hands.kernel, hands.kernel.resolve(SessionCrud)), datetime.now(UTC)
     with hands.user.local("cli"):
         alerts.allow(hands.pip, "topic:garden", "New in #garden", watched=True, stranger=False, at_night=True)
+        if screen is not None:
+            [entry] = alerts.screen_entries(hands.pip)
+            alerts.set_screen(hands.pip, entry.split()[0], screen, THE_PERSON)
         up = {"title": "Garden", "line": "It has rained", "opens": "chat", "key": "topic:garden", "at": now}
         alerts.alert(hands.pip, **up)
         [alert] = alerts.up().up
+    return alert
+
+
+def _alerted(hands: Hands) -> None:
+    alert = _garden_alert(hands)
     hands("answer-alerts", alert_ids=[alert.alert_id], answer="got-it")
+
+
+def _counted(hands: Hands) -> None:
+    counter = {"label": "Drops", "start": 2, "buttons": [{"label": "Add", "by": 1}]}
+    alert = _garden_alert(hands, AlertScreenOptions.model_validate({"counters": [counter]}))
+    assert alert.counts is not None
+    [changed] = hands(
+        "press-alert-button", alert_id=alert.alert_id, counter=0, button=0, version=alert.counts.version
+    ).up
+    assert changed.counts.values == [3]
+    assert changed.counts.version == alert.counts.version + 1
 
 
 def _sounds(hands: Hands) -> None:
@@ -273,6 +295,7 @@ PRESSES: dict[str, tuple[set[str], Press]] = {
     "drop-own-entry": ({"own"}, lambda h: h.of("drop-own-entry", entry_id=h.entry())),
     "sound-alert-right": ({"alerts"}, _sounds),
     "answer-alerts": ({"alerts"}, _alerted),
+    "press-alert-button": ({"alerts"}, _counted),
     "todo-change": ({"todo"}, lambda h: h.of("todo-change", do="add", what="Water the fern")),
     # What it has and may use
     "file-add": ({"folders"}, Hands.file),

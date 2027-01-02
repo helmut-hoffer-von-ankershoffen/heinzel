@@ -13,6 +13,7 @@ import { HEARTBEAT } from "@/lib/refreshFeedback";
 export type AlertsUp = Full<components["schemas"]["AlertsUp"]>;
 export type AlertView = AlertsUp["up"][number];
 export type AlertRights = Full<components["schemas"]["AlertRights"]>;
+export type SnoozeMinutes = 5 | 10 | 15 | 30;
 export type Answer = "open" | "later" | "got-it";
 
 /** While something is up: the same key changes its words, and that alone is no new notice. */
@@ -44,11 +45,17 @@ export function useAlerts() {
   });
 }
 
+type AlertAction =
+  | { alert_ids: string[]; answer: Answer; minutes?: SnoozeMinutes; also_later?: string[] }
+  | { alert_id: string; counter: number; button: number; version: number };
+
 export function useAnswerAlerts() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (said: { alert_ids: string[]; answer: Answer }) =>
-      (await unwrap(api.POST("/heinzel/answer-alerts", { body: said }))) as AlertsUp,
+    mutationFn: async (said: AlertAction) =>
+      ("counter" in said
+        ? await unwrap(api.POST("/heinzel/press-alert-button", { body: said }))
+        : await unwrap(api.POST("/heinzel/answer-alerts", { body: said }))) as AlertsUp,
     onSuccess: async (now) => {
       await client.cancelQueries({ queryKey: keys.heinzel.alerts });
       client.setQueryData(keys.heinzel.alerts, now);
