@@ -18,7 +18,7 @@ import logging
 from collections.abc import AsyncGenerator, MutableMapping
 from functools import partial
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, override
 from urllib.parse import urlencode
 from weakref import WeakValueDictionary
 
@@ -36,6 +36,8 @@ from heinzel.spec._between import DoorAnswer
 from heinzel.spec._between_chats import Came, Errand, WorkspaceChats
 
 if TYPE_CHECKING:
+    from starlette.types import Receive, Scope, Send
+
     from heinzel.kernel import _head_view
 
 _EVENTS = get_logger("web.between")
@@ -230,18 +232,16 @@ async def _shown(came: Came, threads: CapacityLimiter) -> AsyncGenerator[bytes]:
     def following() -> bytes | None:
         return next(came.parts, None)
 
-    try:
-        while (part := await anyio.to_thread.run_sync(following, limiter=threads)) is not None:
-            if part:
-                yield part
-    finally:
-        came.close()
+    while (part := await anyio.to_thread.run_sync(following, limiter=threads)) is not None:
+        if part:
+            yield part
 
 
 async def _at_once(came: Came, threads: CapacityLimiter) -> Response:
     """An answer that isn't a stream, whole or not at all: a half one is never shown."""
     try:
-        whole = b"".join([part async for part in _shown(came, threads)])
+        with contextlib.closing(came):
+            whole = b"".join([part async for part in _shown(came, threads)])
     except Exception as exc:  # noqa: BLE001 - cut off on its way, or no longer allowed: the same for the page
         log_event(_EVENTS, "web.there.cut", level=logging.INFO, problem=type(exc).__name__)
         said = {"error": "The connection broke off on the way", "code": "away"}
@@ -260,6 +260,20 @@ async def _as_it_comes(came: Came, threads: CapacityLimiter) -> AsyncGenerator[b
             yield part
     except Exception as exc:  # noqa: BLE001 - the same
         log_event(_EVENTS, "web.there.cut", level=logging.INFO, problem=type(exc).__name__)
+
+
+class _ChatStream(StreamingResponse):
+    """The page may leave while headers or a part are being sent, outside the body iterator."""
+
+    def __init__(self, came: Came, threads: CapacityLimiter) -> None:
+        self._came = came
+        headers = {**NO_STORE, "X-Accel-Buffering": "no"}
+        super().__init__(_as_it_comes(came, threads), came.status, headers, media_type="text/event-stream")
+
+    @override
+    async def __call__(self, scope: "Scope", receive: "Receive", send: "Send") -> None:
+        with contextlib.closing(self._came):
+            await super().__call__(scope, receive, send)
 
 
 def add_chats_there(api: FastAPI, kernel: "_head_view.HeadKernel") -> None:
@@ -285,8 +299,7 @@ def add_chats_there(api: FastAPI, kernel: "_head_view.HeadKernel") -> None:
         came = await anyio.to_thread.run_sync(asks, limiter=threads)
         if came.media != "text/event-stream":
             return await _at_once(came, threads)
-        streams = {**NO_STORE, "X-Accel-Buffering": "no"}
-        return StreamingResponse(_as_it_comes(came, threads), came.status, streams, media_type="text/event-stream")
+        return _ChatStream(came, threads)
 
 
 __all__ = ["DOOR", "add_chat_door", "add_chats_there"]
