@@ -137,6 +137,26 @@ def test_what_should_be_a_word_and_is_a_deep_list_costs_nothing(key):
     assert seconds < scaled(0.5)
 
 
+@pytest.mark.parametrize(
+    ("read", "word", "fallback"),
+    [
+        pytest.param(
+            lambda body: str(UnreadableError("Birch", body)),
+            "Update hz here; Birch has a newer one",
+            "Update hz here and on Birch",
+            id="hz",
+        ),
+        pytest.param(_why, "Too late", "It said no", id="error"),
+    ],
+)
+def test_an_answer_with_excessive_nesting_uses_the_fallback(read, word, fallback):
+    fields = b'{"hz":"999.0","error":"Too late","extra":'
+    assert read(fields + b"[]}") == word
+
+    deep = fields + b"[" * 300 + b"]" * 300 + b"}"
+    assert read(deep) == fallback
+
+
 def test_the_version_goes_over_only_once_both_have_pressed(two):  # noqa: F811
     code = two.larch.between.invite("everything").code
     two.birch.between.join(code, "everything")
