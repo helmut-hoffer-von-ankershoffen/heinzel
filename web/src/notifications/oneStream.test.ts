@@ -257,8 +257,10 @@ it("tells a window that opens the news of the last minute, for its first reads m
   last().say(news(1002));
   await expect.poll(() => first.heard, poll).toEqual([1001, 1002]);
   const second = await open();
-  await expect.poll(() => [first.heard, second.heard], poll).toEqual([
-    [1001, 1002],
-    [1001, 1002],
-  ]);
+  await expect
+    .poll(() => [first.heard, second.heard], poll)
+    .toEqual([
+      [1001, 1002],
+      [1001, 1002],
+    ]);
 });
