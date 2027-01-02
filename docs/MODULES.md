@@ -200,7 +200,8 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Run one entry of a Heinzel's own schedule now, whatever its times or its trigger say. | `hz heinzel run-own-entry-now` | — | — | `POST /api/heinzel/run-own-entry-now` | yes |  |
 | Show what all your Heinzels do by themselves in the next days, by day and time. | `hz heinzel coming` | — | — | `GET /api/heinzel/coming` |  |  |
 | Show the alerts on your screen now: what you asked a Heinzel to bring up at once. | `hz heinzel alerts` | — | — | `GET /api/heinzel/alerts` |  |  |
-| Take alerts off your screen, or put them off for ten minutes. | `hz heinzel answer-alerts` | — | — | `POST /api/heinzel/answer-alerts` | yes |  |
+| Dismiss alerts or snooze them for ten minutes or the duration you selected. | `hz heinzel answer-alerts` | — | — | `POST /api/heinzel/answer-alerts` | yes |  |
+| Change a counter on a visible alert without dismissing or snoozing it. | `hz heinzel press-alert-button` | — | — | `POST /api/heinzel/press-alert-button` | yes |  |
 | Show what a Heinzel may alert you to. | `hz heinzel alert-rights` | — | — | `GET /api/heinzel/alert-rights` |  |  |
 | Take back that a Heinzel may alert you to something; what is on the screen for it goes, too. | `hz heinzel end-alert-right` | — | — | `POST /api/heinzel/end-alert-right` | yes |  |
 | Let what a Heinzel alerts you to make a sound, or none again. | `hz heinzel sound-alert-right` | — | — | `POST /api/heinzel/sound-alert-right` | yes |  |
@@ -405,6 +406,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show which workspace made a code and what it wants to share; nothing is sent. | — | — | — | `POST /api/heinzel/workspace-code-read` | yes |  |
 | Connect to the workspace that made this code; it still needs your press there. | — | — | — | `POST /api/heinzel/workspace-join` | yes |  |
 | Say yes to the workspace that used your code. | — | — | — | `POST /api/heinzel/workspace-accept` | yes |  |
+| Stop further attempts to deliver a message waiting for a Mac. | — | — | — | `POST /api/heinzel/message-cancel` | yes |  |
 | End a connection: nothing goes over from then on, and the copies of notes that are here stay. | — | — | — | `POST /api/heinzel/workspace-cut` | yes |  |
 | Hand a note or a Heinzel over to a workspace that gets only what you hand over. | — | — | — | `POST /api/heinzel/workspace-hand-over` | yes |  |
 | Switch on or off that a workspace has the same skills as this one, or that Heinzels move there. | — | — | — | `POST /api/heinzel/workspace-allow` | yes |  |

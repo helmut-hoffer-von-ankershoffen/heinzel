@@ -2212,6 +2212,67 @@
         "title": "AgentWrites",
         "type": "object"
       },
+      "AlertCounter": {
+        "additionalProperties": false,
+        "description": "One number the person can change while the alert is up.",
+        "properties": {
+          "buttons": {
+            "description": "The buttons that change this counter.",
+            "items": {
+              "$ref": "#/components/schemas/CounterButton"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Buttons",
+            "type": "array"
+          },
+          "label": {
+            "description": "The words shown on the counter or button.",
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "start": {
+            "default": 0,
+            "description": "The value when the alert first comes up.",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "buttons"
+        ],
+        "title": "AlertCounter",
+        "type": "object"
+      },
+      "AlertCounts": {
+        "description": "The numbers for one presentation of the alert, including any snoozes.",
+        "properties": {
+          "values": {
+            "description": "Current values in the order of the counters on the alert.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "version": {
+            "default": 0,
+            "description": "The current version to send when pressing a counter button.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "AlertCounts",
+        "type": "object"
+      },
       "AlertRights": {
         "description": "What a Heinzel may bring up on its person's screen.",
         "properties": {
@@ -2234,6 +2295,49 @@
           "session_id"
         ],
         "title": "AlertRights",
+        "type": "object"
+      },
+      "AlertScreenOptions": {
+        "additionalProperties": false,
+        "description": "Plain information and optional controls on an already authorized alert.",
+        "properties": {
+          "choose_snooze": {
+            "default": false,
+            "description": "Whether the person can choose a snooze duration.",
+            "title": "Choose Snooze",
+            "type": "boolean"
+          },
+          "counters": {
+            "description": "The counters to show, in display order.",
+            "items": {
+              "$ref": "#/components/schemas/AlertCounter"
+            },
+            "maxItems": 4,
+            "title": "Counters",
+            "type": "array"
+          },
+          "detail": {
+            "default": "",
+            "description": "A line of plain text below the alert title.",
+            "maxLength": 160,
+            "title": "Detail",
+            "type": "string"
+          },
+          "html": {
+            "default": "",
+            "description": "A private report in sanitized HTML.",
+            "maxLength": 65536,
+            "title": "Html",
+            "type": "string"
+          },
+          "show_open": {
+            "default": true,
+            "description": "Whether to show the Open button.",
+            "title": "Show Open",
+            "type": "boolean"
+          }
+        },
+        "title": "AlertScreenOptions",
         "type": "object"
       },
       "AlertView": {
@@ -2261,6 +2365,17 @@
             },
             "title": "Before",
             "type": "array"
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The current values if the alert has counters."
           },
           "key": {
             "description": "What it is about; another one with this key joins it.",
@@ -2317,6 +2432,17 @@
             "description": "Where Open leads in the app, a path that hz made.",
             "title": "Route",
             "type": "string"
+          },
+          "screen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertScreenOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The report and controls to show on this alert."
           },
           "session_id": {
             "description": "The Heinzel that brings it up.",
@@ -11742,6 +11868,42 @@
         "title": "CountdownRef",
         "type": "object"
       },
+      "CounterButton": {
+        "additionalProperties": false,
+        "description": "A local change of a number, never a command, callback or approval.",
+        "properties": {
+          "by": {
+            "description": "The amount to add or the value to set.",
+            "maximum": 10000.0,
+            "minimum": -10000.0,
+            "title": "By",
+            "type": "integer"
+          },
+          "label": {
+            "description": "The words shown on the counter or button.",
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "mode": {
+            "default": "add",
+            "description": "Whether to add to or replace the current value.",
+            "enum": [
+              "add",
+              "set"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "by"
+        ],
+        "title": "CounterButton",
+        "type": "object"
+      },
       "CredentialDoc": {
         "description": "A credential a module needs: its name and purpose, never a value (ADR 0030).",
         "properties": {
@@ -20229,6 +20391,19 @@
           "chain": {
             "$ref": "#/components/schemas/MessageChain",
             "description": "What it goes back to."
+          },
+          "deadline": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Latest time to start work on this message. Empty for an ordinary message.",
+            "title": "Deadline"
           },
           "kind": {
             "default": "message",
@@ -41358,6 +41533,17 @@
             "title": "Right Id",
             "type": "string"
           },
+          "screen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertScreenOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved report and controls for this right."
+          },
           "since": {
             "description": "When its person said so.",
             "format": "date-time",
@@ -51052,8 +51238,24 @@
             "title": "Alert Ids",
             "type": "array"
           },
+          "also_later": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Displayed siblings to snooze with Open.",
+            "title": "Also Later"
+          },
           "answer": {
-            "description": "`later` brings them back in ten minutes.",
+            "description": "`later` brings them back in ten minutes by default.",
             "enum": [
               "open",
               "later",
@@ -51061,6 +51263,24 @@
             ],
             "title": "Answer",
             "type": "string"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "enum": [
+                  5,
+                  10,
+                  15,
+                  30
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The snooze selected on one alert.",
+            "title": "Minutes"
           }
         },
         "required": [
@@ -52391,6 +52611,29 @@
         "title": "heinzel_made_undo_Input",
         "type": "object"
       },
+      "heinzel_message_cancel_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "description": "The connection, as `workspaces` names it.",
+            "pattern": "^ws-[0-9a-f]{32}$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "message": {
+            "description": "The message waiting for that workspace.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection",
+          "message"
+        ],
+        "title": "heinzel_message_cancel_Input",
+        "type": "object"
+      },
       "heinzel_new_chat_Input": {
         "additionalProperties": false,
         "properties": {
@@ -52985,6 +53228,44 @@
           "suggestion_revision"
         ],
         "title": "heinzel_prepare_suggested_source_Input",
+        "type": "object"
+      },
+      "heinzel_press_alert_button_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "alert_id": {
+            "description": "The alert as displayed.",
+            "title": "Alert Id",
+            "type": "string"
+          },
+          "button": {
+            "description": "Button number, starting at zero.",
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Button",
+            "type": "integer"
+          },
+          "counter": {
+            "description": "Counter number, starting at zero.",
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Counter",
+            "type": "integer"
+          },
+          "version": {
+            "description": "The version of the numbers on the screen.",
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "alert_id",
+          "counter",
+          "button",
+          "version"
+        ],
+        "title": "heinzel_press_alert_button_Input",
         "type": "object"
       },
       "heinzel_press_device_card_Input": {
@@ -58544,7 +58825,7 @@
     },
     "/heinzel/answer-alerts": {
       "post": {
-        "description": "Take alerts off your screen, or put them off for ten minutes.",
+        "description": "Dismiss alerts or snooze them for ten minutes or the duration you selected.",
         "operationId": "heinzel_answer_alerts",
         "requestBody": {
           "content": {
@@ -58578,7 +58859,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Take alerts off your screen, or put them off for ten minutes.",
+        "summary": "Dismiss alerts or snooze them for ten minutes or the duration you selected.",
         "tags": [
           "heinzel"
         ]
@@ -64545,6 +64826,48 @@
         ]
       }
     },
+    "/heinzel/message-cancel": {
+      "post": {
+        "description": "Stop further attempts to deliver a message waiting for a Mac.\n\nRaises:\n    HeinzelError: If it isn't your press, the message has left or a transfer is in progress.",
+        "operationId": "heinzel_message_cancel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_message_cancel_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Workspaces"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop further attempts to deliver a message waiting for a Mac.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/messages": {
       "get": {
         "description": "Show what your Heinzels wrote to each other, word for word.\n\nRaises:\n    HeinzelError: If an agent asks.",
@@ -66581,6 +66904,48 @@
           }
         },
         "summary": "Prepare the current exact suggestion for separate human approval without executing the read.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/press-alert-button": {
+      "post": {
+        "description": "Change a counter on a visible alert without dismissing or snoozing it.",
+        "operationId": "heinzel_press_alert_button",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_press_alert_button_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsUp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change a counter on a visible alert without dismissing or snoozing it.",
         "tags": [
           "heinzel"
         ]

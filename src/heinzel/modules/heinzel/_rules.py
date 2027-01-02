@@ -12,6 +12,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._message_models",
     "heinzel.modules.heinzel._own_journal",
     "heinzel.modules.heinzel._own_models",
     "heinzel.modules.heinzel._own_records",
@@ -36,6 +37,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_records import ENDED, STARTED, facts_of
+from heinzel.modules.heinzel._message_models import A_TURN
 from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._own_models import A_DAY
 from heinzel.modules.heinzel._own_records import own_facts
@@ -61,6 +63,7 @@ AGAIN: Final = timedelta(minutes=15)
 _BEGINS: Final = timedelta(minutes=5)
 """So long after it heard of its changes a run may still not stand in the records; one that never came has failed."""
 _AT_ONCE: Final = 12
+_WEATHER_BACKLOG: Final = 7 * 24 * 4  # one week of observations at the fastest weather polling rate
 """How many changes one run hears."""
 
 
@@ -212,20 +215,25 @@ class Rules:
 
     def _settle(self, seen: SessionSeen, events: "list[SessionEvent]", now: datetime) -> None:
         """Note how the runs that heard of changes came out; one that failed gives its changes back."""
-        outcomes = {str(e.key): str(e.data.get("outcome", "")) for e in events if e.kind == ENDED and e.key}
+        outcomes = {str(e.key): e.data for e in events if e.kind == ENDED and e.key}
         started = {str(e.key) for e in events if e.kind == STARTED and e.key}
         for task in seen.tasks.values():
             if not task.run or (task.run in started and task.run not in outcomes):
                 continue
             if task.run not in started and task.woken and abs(now - task.woken[-1]) < _BEGINS:
                 continue  # it has heard of its changes and is about to be recorded (`begun`)
-            if outcomes.get(task.run) in {"done", "partly"}:
+            end = outcomes.get(task.run, {})
+            weather = bool(task.given and task.given[0].observation)
+            partly = end.get("partly") or end.get("outcome") == "partly"
+            if end.get("outcome") in {"done", "partly"} and not (weather and partly):
                 task.say(task.given, woken=True, why="")
                 task.tried, task.again = 0, None
             else:
-                task.waits = [*task.given, *task.waits][-_AT_ONCE:]
+                pending = [*task.given, *task.waits]
+                task.waits = pending if weather else pending[-_AT_ONCE:]
                 task.tried += 1
-                task.again, task.rests = now + AGAIN, task.tried > 1
+                delay = timedelta(hours=6) if weather and task.tried > 1 else AGAIN
+                task.again, task.rests = now + delay, task.tried > 1 and not weather
                 task.say(task.given, woken=False, why="the run for it failed, so it is told once more")
             task.given, task.run = [], ""
 
@@ -259,7 +267,8 @@ class Rules:
         with self.memory.held() as seen:
             if (its := seen.tasks.get(task)) is None or not its.waits:
                 return []  # a place in its rule was forgotten this very moment
-            its.given, its.waits, its.run = its.waits, [], run
+            count = A_TURN if its.waits[0].observation else len(its.waits)
+            its.given, its.waits, its.run = its.waits[:count], its.waits[count:], run
             its.woken = [*(each for each in its.woken if now - each < timedelta(days=2)), now]
             return its.given
 
@@ -336,6 +345,9 @@ class _OneRule:
 
     def look(self, task: TaskSeen, *, goes_on: bool) -> None:
         """Take what was told late, then what is so now."""
+        if len(task.given) + len(task.waits) >= _WEATHER_BACKLOG and task.waits and task.waits[0].observation:
+            task.rests = False  # the queue must drain before weather polling can resume
+            return
         self._late(task)
         last = list[int]()
         for at, source in enumerate(self._sources):
@@ -404,7 +416,13 @@ class _OneRule:
         part.why = "" if part.known else value.why or "its value can't be compared with that"
         if so is None:
             return
-        if part.holds is not None and so != part.holds:
+        if each.way == "changes":
+            # Remember the last known observation through missing samples and restarts.
+            so = part.value is not None and part.value != value.value
+            if so:
+                part.since = at
+                value = replace(value, shown=f"{part.value} → {value.value}")
+        elif part.holds is not None and so != part.holds:
             part.since = at
         part.holds = so
         part.value = list(value.value) if isinstance(value.value, tuple) else value.value
@@ -424,19 +442,27 @@ class _OneRule:
             for each, part in zip(self._each, parts, strict=True)
         ]
         outcome = truth(self._tree, values)
-        if outcome is None or outcome == task.outcome:
+        if outcome is None:
             return
-        first, task.outcome = task.outcome is None, outcome
-        if first:
+        previous, task.outcome = task.outcome, outcome
+        if isinstance(self._tree, Comparison) and self._tree.way == "changes":
+            # Two consecutive samples can both be events. A cached sample is never another one.
+            if not outcome or parts[0].looked != at or task.since == at:
+                return
+        elif previous is None or outcome == previous:
             return
         task.since = at
         change = Change(at=at, became=outcome, late=late, because=self._because(parts, at))
+        if isinstance(self._tree, Comparison) and self._tree.way == "changes":
+            change.observation = parts[0].shown
         wanted = self._rule.wake == "both" or outcome is (self._rule.wake == "true")
         change.why = self._quiet or ("" if wanted else f"it runs only when this becomes {self._rule.wake}")
         task.add(change)
         if not change.why:
             change.why = "a run for it comes next"
-            task.waits = [*task.waits, change.model_copy(deep=True)][-_AT_ONCE:]
+            task.waits.append(change.model_copy(deep=True))
+            if not change.observation:
+                task.waits = task.waits[-_AT_ONCE:]
             task.rests, task.again = False, None
 
     def _as_then(self, task: TaskSeen, at: datetime) -> list[PartSeen]:

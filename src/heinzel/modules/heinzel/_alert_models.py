@@ -8,6 +8,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints
 
+from heinzel.modules.heinzel._alert_controls import AlertCounts, AlertScreenOptions
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, SessionId
 from heinzel.spec._model import BaseModel
 
@@ -55,6 +56,8 @@ class AlertRight(BaseModel):
     )
     with_sound: bool = Field(default=False, description="Whether it makes a sound, as the person asked for it.")
 
+    screen: AlertScreenOptions | None = Field(default=None, description="The saved report and controls for this right.")
+
     def holds_at(self, now: datetime) -> bool:
         """Whether the quiet hours count for it now."""
         return not self.at_night and (self.awake_until is None or now >= self.awake_until)
@@ -96,6 +99,10 @@ class Alert(BaseModel):
 class AlertView(Alert):
     """One alert, as the screen shows it."""
 
+    screen: AlertScreenOptions | None = Field(
+        default=None, description="The report and controls to show on this alert."
+    )
+    counts: AlertCounts | None = Field(default=None, description="The current values if the alert has counters.")
     alert_id: str = Field(description="The alert, for an answer.")
     right_id: str = Field(description="The right it came up with, to take that back.")
     what: str = Field(description="What its person asked to be alerted to, in plain words.")
@@ -120,6 +127,7 @@ class AlertsUp(BaseModel):
 class StandingRight(AlertRight):
     """A right as the list of a Heinzel's jobs shows it."""
 
+    revision: int = Field(default=0, exclude=True, description="The event sequence of the current form of this right.")
     right_id: str = Field(description="The right, to take it back.")
     since: AwareDatetime = Field(description="When its person said so.")
 

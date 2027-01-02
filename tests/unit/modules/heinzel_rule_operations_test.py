@@ -5,13 +5,17 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
 from heinzel import CallIdentity, CurrentUser, HeinzelError
-from heinzel.modules.heinzel import _rule_runs
+from heinzel.modules.heinzel import _rule_runs, _rules
 from heinzel.modules.heinzel._job_models import JobWhen
+from heinzel.modules.heinzel._message_journal import MessageJournal
+from heinzel.modules.heinzel._message_wakes import MessageWakes
 from heinzel.modules.heinzel._own_ask import _in_words
 from heinzel.modules.heinzel._rule_operations import register_rule_operations
 from heinzel.modules.heinzel._rule_runs import watch
+from heinzel.modules.heinzel._rules import Rules
 from heinzel.modules.heinzel._run_files import RunFiles
 from tests.unit.modules.heinzel_job_runs_test import ALL
 from tests.unit.modules.heinzel_own_schedule_test import berlin
@@ -317,3 +321,101 @@ def test_the_way_from_home_to_work_is_one_run_when_it_begins_and_one_when_it_end
 def test_words_of_a_version_without_triggers_are_read_as_ever():
     assert JobWhen.model_validate({"times": ["08:00"]}).rule is None
     assert "rule" not in JobWhen(times=["08:00"]).model_dump(mode="json", exclude_defaults=True)
+
+
+def test_a_weather_task_logs_and_posts_each_change_once(world, its_file, monkeypatch):
+    wakes = world.services[MessageWakes] = MessageWakes(world.kernel, world.crud, world.chat)
+    published = []
+    monkeypatch.setattr(wakes, "posted", lambda message, **_: published.append(message))
+    world.trigger(
+        {"of": "weather", "at": "home", "changes": True},
+        what="Log the weather",
+        prompt="Keep Weather.md and publish each change to #weather using own_file.",
+    )
+    assert world.look() == 0
+    arguments = {"do": "weather", "file": "Weather.md", "topic": "#weather"}
+    world.steps = [("own_file", arguments), ("own_file", arguments)]
+    world.sky.is_at(LISBON, "rain")
+    assert world.look(15) == 1
+    assert len(published) == 1, world.heard
+    [message] = published
+    assert message.topics == ["weather"]
+    assert "dry → rain" in message.text
+    assert "Home" not in message.text
+    assert its_file.do({"do": "read", "file": "Weather.md"}).count(message.text) == 1
+    assert message.message_id in MessageJournal(world.crud).facts().written
+    assert world.look(15) == 0
+    assert len(published) == 1
+
+
+@pytest.mark.parametrize("file", [None, " ", "Weather.txt"])
+def test_weather_needs_a_markdown_filename(its_file, file):
+    its_file._observations = ("- noon · dry → rain",)
+    args = {"do": "weather"}
+    if file is not None:
+        args["file"] = file
+    with pytest.raises((HeinzelError, ValidationError)):
+        its_file.do(args)
+
+
+def test_delayed_weather_changes_drain_in_order_after_restart(world, its_file, monkeypatch):
+    wakes = world.services[MessageWakes] = MessageWakes(world.kernel, world.crud, world.chat)
+    published = []
+    monkeypatch.setattr(wakes, "posted", lambda message, **_: published.append(message.text))
+    world.trigger({"of": "weather", "at": "home", "changes": True}, prompt="Keep Weather.md and post to #weather")
+    rules = Rules(world.kernel, world.crud, world.session, world.known)
+    rules.look(world.now)
+    for index in range(13):
+        world.wait(minutes=15)
+        world.sky.is_at(LISBON, ("rain", "clear")[index % 2])
+        rules.look(world.now)
+    world.restart()
+    for expected in [10, 13]:
+        world.steps = [("own_file", {"do": "weather", "file": "Weather.md", "topic": "#weather"})]
+        assert world.look() == 1
+        assert len(published) == expected, world.heard
+    assert len(set(published)) == 13
+    assert published == sorted(published)
+    assert all(line in its_file.do({"do": "read", "file": "Weather.md"}) for line in published)
+
+
+def test_a_failed_weather_post_retries_the_same_file_line_after_restart(world, its_file, monkeypatch):
+    wakes = world.services[MessageWakes] = MessageWakes(world.kernel, world.crud, world.chat)
+    published = []
+    monkeypatch.setattr(wakes, "posted", lambda message, **_: published.append(message.text))
+    world.trigger({"of": "weather", "at": "home", "changes": True}, prompt="Keep Weather.md and post to #weather")
+    world.look()
+    args = {"do": "weather", "file": "Weather.md", "topic": "#weather"}
+    world.steps = [("own_file", args)]
+    world.sky.is_at(LISBON, "rain")
+
+    def unavailable(*_args, **_kwargs):
+        msg = "The journal is temporarily unavailable"
+        raise HeinzelError(msg)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(MessageJournal, "write", unavailable)
+        assert world.look(15) == 1
+    assert not published
+    world.restart()
+    world.steps = [("own_file", args)]
+    assert world.look(16) == 1
+    [line] = published
+    assert its_file.do({"do": "read", "file": "Weather.md"}).count(line) == 1
+
+
+def test_a_full_weather_queue_pauses_sampling_and_resumes_after_delivery(world, monkeypatch):
+    monkeypatch.setattr(_rules, "_WEATHER_BACKLOG", 2)
+    world.trigger({"of": "weather", "at": "home", "changes": True})
+    rules = Rules(world.kernel, world.crud, world.session, world.known)
+    rules.look(world.now)
+    for condition in ("rain", "snow", "thunder"):
+        world.wait(minutes=15)
+        world.sky.is_at(LISBON, condition)
+        rules.look(world.now)
+    task = rules.memory.read().tasks[world.entry().entry_id]
+    assert [change.observation for change in task.waits] == ["dry → rain", "rain → snow"]
+    assert task.parts[0].value == "snow"
+    assert world.look() == 1
+    assert world.look() == 1
+    assert "snow → storm" in world.prompts[-1]

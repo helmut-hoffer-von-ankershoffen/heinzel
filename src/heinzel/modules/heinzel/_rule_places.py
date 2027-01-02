@@ -22,7 +22,7 @@ from heinzel.modules.heinzel._rule_known import by_id
 from heinzel.modules.heinzel._rule_models import HERE, WORKSPACE, Comparison
 from heinzel.modules.heinzel._rule_sources import Language, Look, Source, Told, Value
 from heinzel.spec._named_places import NamedPlace, NamedPlaces, Standing
-from heinzel.spec._place import from_outside, kilometres
+from heinzel.spec._place import CURRENT, from_outside, kilometres
 
 if TYPE_CHECKING:
     from heinzel import Kernel
@@ -80,6 +80,10 @@ class _ByPlace(Source):
     frugal = False
     private = True
 
+    @override
+    def selected(self, look: Look, each: Comparison) -> Comparison:
+        return replace(each, at=_named(look, each).id)
+
     @staticmethod
     def _where(look: Look, each: Comparison) -> tuple[NamedPlaces, NamedPlace]:
         places = places_of(look.kernel)
@@ -122,7 +126,7 @@ class Near(_ByPlace):
             msg = 'near is yes or no: "is": true or false. For kilometres take distance with more or less'
             raise HeinzelError(msg)
         yes = each.value is (each.way == "is")
-        return replace(each, way="is", value=yes, at=_named(look, each).id)
+        return replace(self.selected(look, each), way="is", value=yes)
 
     @override
     def now(self, look: Look, each: Comparison, keep: dict[str, Any]) -> Value:
@@ -177,17 +181,25 @@ class Distance(_ByPlace):
         band = max(_BACK, each.value * _BACK) * (-1 if each.way == "more" else 1)
         back = each.back if isinstance(each.back, int | float) else each.value + band
         back = round(min(max(_BACK, back), _MOST_KM), 2)  # an app takes no line nearer or farther than that
-        return replace(each, at=_named(look, each).id, unit="", back=back)
+        return replace(self.selected(look, each), unit="", back=back)
 
     @override
     def now(self, look: Look, each: Comparison, keep: dict[str, Any]) -> Value:
         places, place = self._where(look, each)
-        stands = places.standing(place.id, float(each.value) if isinstance(each.value, int | float) else place.km)
+        if not isinstance(each.value, int | float):  # a fact has no trigger threshold
+            measurement = places.measured_distance(place.id)
+            if measurement is None:
+                return Value(None, why="no device has supplied a position fix for this distance")
+            km, at = measurement
+            if not timedelta(0) <= look.now - at <= CURRENT:
+                return Value(None, why=f"no current position fix; the last measurement was at {at.isoformat()}")
+            return Value(km, shown=f"about {km:.1f} km")
+        stands = places.standing(place.id, float(each.value))
         if stands.km is None:
             return Value(None, why=stands.why or "no device has told it yet", anew=_learned(stands))
         km = stands.km
         limit = each.value
-        if stands.inside is not None and isinstance(limit, int | float) and stands.inside is not (km <= limit):
+        if stands.inside is not None and stands.inside is not (km <= limit):
             km = _beyond(float(limit), inside=stands.inside)  # the line is exact, the rounded points are not
         return Value(km, shown=f"{km:.1f} km", anew=_learned(stands))
 

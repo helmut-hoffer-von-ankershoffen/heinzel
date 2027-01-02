@@ -508,6 +508,9 @@ class RunSkillTools(RunNoteTools):
         kit = or_none(lambda: kit_of(kernel, turn))
         return kit if kit is not None and (self._skill or or_none(kit.entries)) else None
 
+    observations: tuple[str, ...] = ()
+    """Timestamped changes for this run, never provided by the model."""
+
     keeps_files = False
     """Whether this run is of its own task on a trigger: a job has only what its card names."""
 
@@ -527,7 +530,14 @@ class RunSkillTools(RunNoteTools):
             heard=self.repeats_a_stranger,
             strangers=self._heard_a_stranger,
             private=self.holds_something_private,
+            observations=self.observations,
+            check_topic=self.check_observation_topic,
+            post=self.post_observation,
         )
+
+    def weather_unfinished(self) -> bool:
+        """Whether a valid weather action started and still needs a retry."""
+        return bool(self.observations and self._task_files and self._task_files.pending_weather)
 
     def _opened(self, _skill: str) -> None:
         self.hears_a_stranger()
@@ -554,7 +564,7 @@ class RunSkillTools(RunNoteTools):
     def schemas(self) -> list[dict[str, JsonValue]]:
         """How the model sees them."""
         skills = schemas(run=True) if self._skills is not None else []
-        files = [self._task_files.schema()] if self._task_files is not None else []
+        files = [self._task_files.schema(weather=bool(self.observations))] if self._task_files is not None else []
         return [*super().schemas(), *skills, *files, *self._workspaces()]
 
     @override

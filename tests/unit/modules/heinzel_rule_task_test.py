@@ -618,3 +618,49 @@ def test_undo_allows_the_week_in_which_a_late_one_time_task_can_still_run(world,
     changes = Changes(world.crud, world.session)
     result = changes.undo(changes.seen().changes[0].change_id, [])
     assert ("This task is over" in result.changes[0].line) is over
+
+
+def test_every_observed_weather_change_wakes_once_even_back_to_back_or_after_restart(world):
+    said = world.trigger({"of": "weather", "at": "home", "changes": True}, what="Keeps a weather log")
+    assert "weather at home changes" in said
+    assert world.look() == 0
+    world.sky.is_at(LISBON, "rain")
+    assert world.look(15) == 1
+    assert "dry → rain" in world.prompts[-1]
+    assert world.look() == 0
+    world.sky.is_at(LISBON, "snow")
+    assert world.look(15) == 1
+    assert "rain → snow" in world.prompts[-1]
+    world.restart()
+    assert world.look(15) == 0
+    world.sky.is_at(LISBON, "clear")
+    assert world.look(15) == 1
+    assert "snow → dry" in world.prompts[-1]
+    assert len(world.shows().changes) == 3
+
+
+def test_an_unknown_weather_reading_preserves_the_last_known_condition(world, monkeypatch):
+    world.trigger({"of": "weather", "at": "home", "changes": True})
+    assert world.look() == 0
+    with monkeypatch.context() as patch:
+        patch.setattr(_rule_properties, "_weather", lambda *_: None)
+        assert world.look(15) == 0
+    world.restart()
+    assert world.look(15) == 0
+    world.sky.is_at(LISBON, "thunder")
+    assert world.look(15) == 1
+    assert "dry → storm" in world.prompts[-1]
+
+
+@pytest.mark.parametrize(
+    "when",
+    [
+        {"of": "weather", "changes": False},
+        {"of": "degrees", "changes": True},
+        {"of": "weather", "changes": True, "within": 10},
+        {"not": {"of": "weather", "changes": True}},
+    ],
+)
+def test_a_weather_change_is_a_single_event_not_a_condition(world, when):
+    with pytest.raises(HeinzelError, match="changes"):
+        world.trigger(when)

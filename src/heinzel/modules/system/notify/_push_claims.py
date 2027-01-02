@@ -46,10 +46,10 @@ def is_there(notice: Notice, claimed: str | None, now: datetime, window: timedel
 def seen(notice: Notice) -> bool:
     """Whether it was seen in an app, so that a device needs it no more.
 
-    One for here and the phone waits until its person did something with it: an open page may stand there alone.
+    An explicit phone delivery waits until its person did something with it: an open page may stand there alone.
     """
     return notice.delivered_by not in {None, Delivery.DAEMON} and (
-        notice.where != "both" or notice.resolved_at is not None
+        notice.where not in {"phone", "both"} or notice.resolved_at is not None
     )
 
 

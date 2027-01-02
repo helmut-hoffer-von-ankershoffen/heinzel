@@ -96,7 +96,7 @@ class _Placed(Source):
     place = "may"
 
     @override
-    def agreed(self, look: Look, each: Comparison) -> Comparison:
+    def selected(self, look: Look, each: Comparison) -> Comparison:
         """With the id of the place that was named; from outside, never where the person is.
 
         Raises:
@@ -174,11 +174,11 @@ class WeatherKind(_Placed):
 
     every = least = timedelta(minutes=15)
     values = ("dry", "rain", "snow", "storm")
-    ways = frozenset({"is", "is_not"})
+    ways = frozenset({"is", "is_not", "changes"})
 
     @override
     def agreed(self, look: Look, each: Comparison) -> Comparison:
-        return super().agreed(look, _one_of(each, _KINDS, "weather"))
+        return super().agreed(look, each if each.way == "changes" else _one_of(each, _KINDS, "weather"))
 
     @override
     def now(self, look: Look, each: Comparison, keep: dict[str, Any]) -> Value:
@@ -194,6 +194,8 @@ class WeatherKind(_Placed):
 
     @override
     def clause(self, each: Comparison, place: str, language: Language) -> str:
+        if each.way == "changes":
+            return f"sich das Wetter {place} ändert" if language == "de" else f"the weather {place} changes"
         words = [_KINDS[one][language] for one in _texts(each)]
         if each.way == "is_not":
             return {

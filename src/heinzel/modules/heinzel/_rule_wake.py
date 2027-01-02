@@ -11,24 +11,33 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._rule_tool_words",
     "heinzel.modules.heinzel._rule_values",
     "heinzel.modules.heinzel._rule_view",
+    "heinzel.modules.heinzel._rule_words",
+    "heinzel.modules.heinzel._rules",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._turn_mark",
+    "heinzel.modules.heinzel._two_places",
 ]
 
+import contextlib
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._data_journal import note_read
 from heinzel.modules.heinzel._own_models import OwnWhen
-from heinzel.modules.heinzel._rule_models import Rule, rule_in
+from heinzel.modules.heinzel._rule_models import Rule, fact_source, rule_in
 from heinzel.modules.heinzel._rule_sides import on_trigger, times_of, with_rule_beside
-from heinzel.modules.heinzel._rule_sources import source_of
-from heinzel.modules.heinzel._rule_tool_words import tried
+from heinzel.modules.heinzel._rule_sources import Look, Value, found, source_of
+from heinzel.modules.heinzel._rule_tool_words import fact_catalog, tried
 from heinzel.modules.heinzel._rule_values import NothingThereError
 from heinzel.modules.heinzel._rule_view import rule_text
+from heinzel.modules.heinzel._rule_words import of_others
+from heinzel.modules.heinzel._rules import in_plain
 from heinzel.modules.heinzel._said_changes import runs_when
 from heinzel.modules.heinzel._turn_mark import repeated
+from heinzel.modules.heinzel._two_places import answering
+from heinzel.spec._place import who_asks
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._job_journal import StandingJob
@@ -89,6 +98,51 @@ class TriesRules:
     _kernel: Kernel | None
     _turn: str | None
     _repeats: Callable[[], None]
+
+    def read_fact(self, arguments: Mapping[str, Any], *, block_tool_args: bool) -> str:
+        """Read one source in the caller's context, keeping all rule memory local to this call.
+
+        Raises:
+            HeinzelError: If the question is malformed or names no known source.
+        """
+        if not arguments:
+            return fact_catalog()
+        if self._kernel is None or "of" not in arguments or arguments.keys() - {"of", "at"}:
+            msg = "Give of and optionally at, or leave both out to list the facts."
+            raise HeinzelError(msg)
+        try:
+            each = fact_source(arguments["of"], arguments.get("at"))
+        except ValueError as exc:
+            raise HeinzelError(str(exc)) from None
+        kind, source = source_of(each)
+        if each.at is not None and source.place == "none":
+            msg = f"{kind} has no place: leave out at"
+            raise HeinzelError(msg)
+        private = source.private or bool(each.spec) or source.place != "none"
+        now = datetime.now(UTC)
+        look = Look(
+            self._kernel,
+            self._crud,
+            self._session,
+            now,
+            trial=True,
+            rights=self.rights,
+            block_tool_args=block_tool_args,
+        )
+        with contextlib.nullcontext() if who_asks() is not None else answering(self._kernel, {}, now):
+            try:
+                value = found(look, source.selected(look, each), {})
+            except HeinzelError as exc:
+                value = Value(None, why=str(exc))
+            except (TypeError, ValueError):
+                value = Value(None, why="This source has invalid arguments. Check its form in the fact list.")
+        # A failed selection can name columns, files or places. Treat those words like a result too.
+        outside = value.outside or (private and value.value is None) or kind == "judge"
+        strange = outside if value.strange is None else value.strange
+        self._heard_values(private=private, strange=strange)
+        text = (value.shown or in_plain(value.value)) if value.value is not None else value.why
+        shown = of_others([text]) if outside else text
+        return shown if value.value is not None else f"Not known: {shown}"
 
     def _try(
         self, kernel: Kernel | None, crud: "SessionCrud", session: str, rule: Mapping[str, Any] | None

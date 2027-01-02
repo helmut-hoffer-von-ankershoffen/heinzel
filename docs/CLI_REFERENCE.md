@@ -947,7 +947,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `alert-rights`: Show what a Heinzel may alert you to.
 * `alerts`: Show the alerts on your screen now: what...
 * `amend-scheduled-agent`: Propose revised terms; an independent...
-* `answer-alerts`: Take alerts off your screen, or put them...
+* `answer-alerts`: Dismiss alerts or snooze them for ten...
 * `answer-artifact`: Answer what a page of a Heinzel waits for:...
 * `answer-ask`: Answer a Heinzel&#x27;s question with a press...
 * `answer-chat`: Answer one authenticated user&#x27;s accepted...
@@ -1040,6 +1040,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `person-profile-undo`: Take the last change of your profile back.
 * `personal-artifacts`: List local principal-submitted file...
 * `playbooks`: (expert) List the playbooks plugins...
+* `press-alert-button`: Change a counter on a visible alert...
 * `press-device-card`: Press a button of one of these widgets: it...
 * `profile`: Save this Heinzel&#x27;s name or look over the...
 * `propose-check-in`: Propose local five-minute check-ins; the...
@@ -1256,7 +1257,7 @@ $ hz heinzel amend-scheduled-agent [OPTIONS] {session_id} {request_id} {expected
 
 ### `hz heinzel answer-alerts`
 
-Take alerts off your screen, or put them off for ten minutes.
+Dismiss alerts or snooze them for ten minutes or the duration you selected.
 
 **Usage**:
 
@@ -1267,10 +1268,12 @@ $ hz heinzel answer-alerts [OPTIONS] {alert_ids}... {answer}
 **Arguments**:
 
 * `alert_ids... <list[str]>`: The alerts, as `alerts` names them.  [required]
-* `answer <open|later|got-it>`: `later` brings them back in ten minutes.  [required]
+* `answer <open|later|got-it>`: `later` brings them back in ten minutes by default.  [required]
 
 **Options**:
 
+* `--minutes <5|10|15|30>`: The snooze selected on one alert.
+* `--also-later <list[str]>`: Displayed siblings to snooze with Open.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3139,6 +3142,29 @@ $ hz heinzel personal-artifacts [OPTIONS] {session_id}
 ```console
 $ hz heinzel playbooks [OPTIONS]
 ```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel press-alert-button`
+
+Change a counter on a visible alert without dismissing or snoozing it.
+
+**Usage**:
+
+```console
+$ hz heinzel press-alert-button [OPTIONS] {alert_id} {counter} {button} {version}
+```
+
+**Arguments**:
+
+* `alert_id <str>`: The alert as displayed.  [required]
+* `counter <int>`: Counter number, starting at zero.  [required]
+* `button <int>`: Button number, starting at zero.  [required]
+* `version <int>`: The version of the numbers on the screen.  [required]
 
 **Options**:
 

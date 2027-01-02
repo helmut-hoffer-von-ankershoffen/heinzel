@@ -4,8 +4,12 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from fastapi import FastAPI
 
 from heinzel.heads import _stream
+from heinzel.heads.web._between_chats import add_chats_there
+from heinzel.kernel import CurrentUser
+from heinzel.spec._between_chats import Came, WorkspaceChats
 
 pytestmark = pytest.mark.unit
 
@@ -76,3 +80,38 @@ def test_a_streamed_not_supported_error_names_the_capability_and_method(monkeypa
 async def _drain(kernel, operation) -> str:
     response = _stream.streamed(kernel, operation, {})  # type: ignore[arg-type]
     return "".join([chunk async for chunk in response.body_iterator])  # type: ignore[misc]
+
+
+@pytest.mark.parametrize("disconnect", ["http.response.start", "http.response.body"])
+def test_leaving_a_remote_chat_closes_the_workspace_answer_before_the_request_ends(disconnect):
+    closed = []
+    answer = Came(200, "text/event-stream", iter([b"first", b"second"]), lambda: closed.append(True))
+    person = SimpleNamespace(authentication="web-session", audience="hz-web")
+    services = {
+        CurrentUser: SimpleNamespace(context=lambda: person),
+        WorkspaceChats: SimpleNamespace(ask=lambda *_: answer),
+    }
+    api = FastAPI()
+    add_chats_there(api, SimpleNamespace(provides=services.__contains__, resolve=services.__getitem__))
+    scope = {
+        "type": "http",
+        "asgi": {"spec_version": "2.4"},
+        "method": "POST",
+        "path": "/there/birch/tree/stream/heinzel/answer-chat",
+        "headers": [],
+        "query_string": b"",
+    }
+
+    async def receive():
+        return {"type": "http.request", "body": b"{}"}
+
+    async def send(message):
+        if message["type"] == disconnect:
+            raise asyncio.CancelledError
+
+    async def leave():
+        with pytest.raises(asyncio.CancelledError):
+            await api(scope, receive, send)
+        assert closed == [True]  # before the event loop finalizes any abandoned generators
+
+    asyncio.run(leave())

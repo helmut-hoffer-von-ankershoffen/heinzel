@@ -1,5 +1,5 @@
-// While the Heinzel app shows this workspace with push on (ADR 0176), its page registers this device again on every
-// load and whenever the app says APNs gave a new token, so a rotated token or a lapsed relay route heals by itself.
+// While push is on for a workspace (ADR 0176), its page registers again on load and on a new APNs token. It retries
+// unfinished registrations when the app returns to the foreground or the connection comes back.
 // Without push, a paired page asks the app for its action key alone (`key`) and registers that, so the countdown's
 // buttons are signed whenever the meeting countdown is on (`hz.attention_countdown`, on unless switched off), and the
 // widgets' presses while `native_widgets` is; nothing is pushed to such a device. The same key tells when the
@@ -7,15 +7,21 @@
 // The registration travels in the JSON body over this page's own connection (an action key only paired); the app never calls hz itself.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import type { SchemaPushStatus } from "@/api/client";
 import { keys } from "@/api/keys";
-import { deviceToken } from "@/api/token";
+import { deviceToken, subscribeAuthority } from "@/api/token";
 import { appPlace, tellTheApp } from "@/place/device";
 import { useNamedPlaces } from "@/place/named";
 import {
   askPush,
+  automaticPush,
+  changePush,
   isKeyRegistration,
   isRegistration,
   nativePush,
+  pendingPushRemoval,
+  pushDevice,
+  pushPairing,
   registerPush,
   tellShares,
   WIDGET_SCOPES,
@@ -38,41 +44,85 @@ export function usePushRegistration() {
     if (!bridge) return;
     let active = true;
     let places: boolean | undefined;
-    const refresh = async () => {
-      try {
-        places = await wantsPlaces();
-        const answer = await askPush(bridge, "status");
-        if (!active) return;
-        if (!isRegistration(answer)) {
-          // No push here: a paired page still gets the action key the countdown's buttons are signed with (ADR 0181).
-          // hz refuses it once the meeting countdown is switched off, which the catch below leaves alone.
-          if (deviceToken()) {
-            const key = await bridge({ action: "key", paired: true, widgets: WIDGET_SCOPES });
-            if (active && isKeyRegistration(key)) await registerPush(key);
+    let needsRetry = true;
+    let resumePending = false;
+    const refresh = (withKey: boolean) =>
+      changePush(async () => {
+        if (!active || pendingPushRemoval()) return;
+        try {
+          if (withKey) places = await wantsPlaces();
+          if (!active) return;
+          const pairing = pushPairing();
+          const current = () => active && pushPairing() === pairing;
+          let answer = await askPush(bridge, "status");
+          if (current() && !answer && pairing) {
+            // An unavailable status check leaves the existing countdown/widget key registration independent.
+            answer = await automaticPush(bridge, pairing, current).catch(() => null);
           }
-          return;
+          if (!current()) return;
+          client.setQueryData(keys.system.notify.thisDevice, pushDevice(answer));
+          const cached = client.getQueryData<SchemaPushStatus>(keys.system.notify.push);
+          const removed = (id: string) => cached?.removed?.some(({ device }) => device === id);
+          if (!isRegistration(answer)) {
+            needsRetry = true;
+            // On load and explicit app refresh, a paired page still registers its action key (ADR 0181).
+            if (withKey && deviceToken()) {
+              const key = await bridge({ action: "key", paired: true, widgets: WIDGET_SCOPES });
+              if (current() && isKeyRegistration(key) && !removed(key.device)) await registerPush(key, current);
+            }
+            return;
+          }
+          if (removed(answer.device)) return;
+          if (!withKey && !needsRetry && cached?.devices.some(({ device }) => device === answer.device)) return;
+          const status = await registerPush(answer, current);
+          needsRetry = !status.devices.some(({ device }) => device === answer.device);
+          if (!current()) return;
+          client.setQueryData(keys.system.notify.push, status);
+          await tellShares(bridge, status.share === true);
+        } catch {
+          needsRetry = true;
+        } finally {
+          // It asks hz at once whether there is something to watch.
+          if (active && withKey && places && deviceToken()) tellTheApp();
         }
-        const status = await registerPush(answer);
-        await tellShares(bridge, status.share === true);
-        if (active) client.setQueryData(keys.system.notify.push, status);
-      } catch {
-        // The feature is off, the relay is down or the page is going: the next load tries again.
-      } finally {
-        if (active && places && deviceToken()) tellTheApp(); // it asks hz at once whether there is something to watch
-      }
-    };
+      });
     // The person may just have said that this workspace is their own.
     const onTold = async () => {
-      if (places === false && (await wantsPlaces()) && active) await refresh();
+      if (places === false && (await wantsPlaces()) && active) await refresh(true);
     };
-    void refresh();
-    const onRefresh = () => void refresh();
+    const onRefresh = () => void refresh(true);
+    const onResume = () => {
+      if (resumePending) return;
+      resumePending = true;
+      void refresh(false).finally(() => {
+        resumePending = false;
+      });
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") onResume();
+    };
+    let pairing = pushPairing();
+    const unsubscribe = subscribeAuthority(() => {
+      const next = pushPairing();
+      if (next !== pairing) {
+        pairing = next;
+        onRefresh();
+      }
+    });
+    onRefresh();
     window.addEventListener(PUSH_REFRESH, onRefresh);
     window.addEventListener("hz:place-told", onTold);
+    window.addEventListener("online", onResume);
+    window.addEventListener("hz:workspace-restored", onResume);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
+      unsubscribe();
       window.removeEventListener(PUSH_REFRESH, onRefresh);
       window.removeEventListener("hz:place-told", onTold);
+      window.removeEventListener("online", onResume);
+      window.removeEventListener("hz:workspace-restored", onResume);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [client]);
 }

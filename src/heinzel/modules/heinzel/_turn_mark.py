@@ -39,7 +39,7 @@ _OWN_TOOLS: Final = (
 _SELF_TOOLS: Final = (
     "answer_of answer_talk bundle_look bundle_write calendar_cancel calendar_change calendar_free calendar_put "
     "code_change code_commit code_copy code_send connected_read connected_read_set draft_key drive_change drive_make "
-    "file_find file_make file_read file_work heinzel_list heinzel_read known_about_person mail_post_answer "
+    "fact_read file_find file_make file_read file_work heinzel_list heinzel_read known_about_person mail_post_answer "
     "message_list message_send note_read note_search note_write own_file picture_change place_change place_look "
     "place_tools processes run shared_notes skill_open tag_list take_back transcript_read transcript_search "
     "transcript_timeline turns_compare web_fetch web_pictures web_search widget "

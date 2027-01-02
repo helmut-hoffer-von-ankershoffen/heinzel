@@ -61,6 +61,7 @@ from heinzel.modules.heinzel._rule_values import (
 )
 from heinzel.modules.heinzel._rule_words import of_others
 from heinzel.modules.heinzel._two_places import clock_of, theirs
+from heinzel.services.session._stays_private import keep_profile
 from heinzel.spec._chat_tool_contracts import AUTHENTICATION
 from heinzel.spec._place import from_outside
 
@@ -105,7 +106,7 @@ class ToolSource(Source):
     # Setting it -------------------------------------------------------------------------------------------------------
 
     @override
-    def agreed(self, look: Look, each: Comparison) -> Comparison:
+    def selected(self, look: Look, each: Comparison) -> Comparison:
         """With the tool as it is called now, and which program stands behind its name.
 
         Raises:
@@ -120,6 +121,10 @@ class ToolSource(Source):
         name, args = each.spec["tool"], each.spec.get("args") or {}
         if not isinstance(name, str) or not name.strip() or not isinstance(args, dict):
             msg = "tool is the name of one tool, and args an object with its arguments"
+            raise HeinzelError(msg)
+        keep_profile(look.rights, args)
+        if look.block_tool_args and args:
+            msg = "A tool may receive no new arguments after this chat has heard private or outside data"
             raise HeinzelError(msg)
         _, kept = wanted(each.spec)
         name, args, stamp = _agreed_tool(look, name.strip(), args)

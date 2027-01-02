@@ -53,6 +53,8 @@ class Change(_Kept):
     number: int = 0
     at: AwareDatetime
     became: bool
+    observation: str = ""
+    """The weather transition only, with no place, coordinates or file contents."""
     late: bool = False
     """Whether it was so at `at` at the latest."""
     because: list[Because] = Field(default_factory=list[Because])

@@ -69,6 +69,27 @@ CARRIED: Final = "message.carried"
 _MONTHS: Final = 3
 
 
+EXPIRED: Final = "The deadline passed before work began"
+
+
+class DeadlinePassedError(HeinzelError):
+    """The first delivery arrived too late."""
+
+
+def _deadline(written: Written) -> datetime | None:
+    value = written.event.data.get("deadline")
+    return datetime.fromisoformat(value) if isinstance(value, str) else None
+
+
+def _check_deadline(until: datetime, now: datetime, to: Sequence[Address], *, direct: bool) -> None:
+    if not direct or len(to) != 1 or to[0].here:
+        msg = "Send a time-sensitive task directly to one Heinzel on another Mac"
+        raise HeinzelError(msg)
+    if until.utcoffset() is None or until <= now:
+        msg = "Choose a future deadline with its time zone"
+        raise HeinzelError(msg)
+
+
 def _nothing(_before: "dict[str, JsonValue]", _event: SessionEvent) -> "dict[str, JsonValue]":
     return {}
 
@@ -132,6 +153,7 @@ class MessageJournal:
             at=datetime.fromisoformat(str(data["at"])),
             answers=written.answers,
             waits=data.get("waits") is True,
+            deadline=_deadline(written),
             answer_in=written.answer_in,
             chain=written.chain,
             mark=written.mark,
@@ -195,6 +217,7 @@ class MessageJournal:
         *,
         kind: Kind = "message",
         waits: bool = False,
+        deadline: datetime | None = None,
         own_word: bool = False,
         outside: bool = False,
         answers: str | None = None,
@@ -219,6 +242,8 @@ class MessageJournal:
         if not text or not (to or topics):
             msg = "A message says something, and to somebody"
             raise HeinzelError(msg)
+        if deadline is not None:
+            _check_deadline(deadline, self.crud.clock(), to, direct=kind == "message" and not topics and not answer_in)
         if kind == "message" and len(text) > MAX_TEXT:
             msg = f"A message has {MAX_TEXT} characters at most; say it shorter"
             raise HeinzelError(msg)
@@ -248,6 +273,7 @@ class MessageJournal:
                     at=self.crud.clock(),
                     answers=answers,
                     waits=waits,
+                    deadline=deadline,
                     answer_in=answer_in,
                     chain=made,
                     mark=mark,
@@ -261,6 +287,8 @@ class MessageJournal:
         said = message.model_dump(
             mode="json", include={"kind", "by", "to", "at", "answers", "waits", "chain", "mark", "written_in"}
         )
+        if message.deadline is not None:
+            said["deadline"] = message.deadline.isoformat()
         if message.topics:
             said["topics"] = [*message.topics]
         if message.answer_in:
@@ -357,7 +385,11 @@ class MessageJournal:
         """
         with self._writer() as writer:
             before = self.facts().reached.get(message, {}).get(place)
-            if before is None or FAR[state] < FAR[before.state] or before.over > over:
+            if before is None or FAR[state] < FAR[before.state]:
+                return
+            if before.over and not over and (FAR[before.state] > 0 or FAR[state] == 0):
+                return
+            if state == "not-delivered" and why == EXPIRED and before.state == "read":
                 return
             if (before.state, before.why, before.over) == (state, why, over):
                 return
@@ -378,10 +410,27 @@ class MessageJournal:
 
     # Being woken ------------------------------------------------------------------------------------------------------
 
-    def woke(self, heinzel: str, run_id: str, messages: Sequence[str]) -> bool:
+    def woke(self, heinzel: str, run_id: str, messages: Sequence[str], *, now: datetime | None = None) -> bool:
         """A turn begins with these messages; False when one of them was read meanwhile, and then nothing is kept."""
         with self._writer() as writer:
-            if not {*messages} <= {each.key for each in self.facts().news(heinzel)}:
+            waiting = {each.key: each for each in self.facts().news(heinzel)}
+            if not waiting.keys() >= set(messages):
+                return False
+            at = now or self.crud.clock()
+            expired = [key for key in messages if (end := _deadline(waiting[key])) is not None and end <= at]
+            if expired:
+                for key in expired:
+                    writer.append(
+                        REACHED,
+                        data={
+                            "message": key,
+                            "workspace": "",
+                            "heinzel": heinzel,
+                            "state": "not-delivered",
+                            "why": EXPIRED,
+                            "over": True,
+                        },
+                    )
                 return False
             writer.append(WOKE, key=run_id, data={"heinzel": heinzel, "messages": [*messages]})
             return True
@@ -425,7 +474,7 @@ class MessageJournal:
             if (message, workspace) not in self.facts().carried:
                 writer.append(CARRIED, data={"message": message, "workspace": workspace})
 
-    def receive(self, message: HeinzelMessage) -> bool:
+    def receive(self, message: HeinzelMessage, *, clock: Callable[[], float] | None = None) -> bool:
         """Keep what was written in another workspace, a message or an update; False when it is here already.
 
         The carrier has checked who sent it, and has written both ends as they are seen from here: `by.workspace` and
@@ -433,6 +482,7 @@ class MessageJournal:
         there `written_in` alone says where it is from. The caller wakes the readers (`MessageWakes.look`).
 
         Raises:
+            DeadlinePassedError: If the first delivery reaches this workspace too late.
             HeinzelError: If it seems to come from here, is for nobody here and in no topic, or its chain is too long.
         """
         written_in = message.written_in or (message.by.workspace if message.by is not None else "")
@@ -444,8 +494,13 @@ class MessageJournal:
             msg = "This is no message from another workspace to somebody here"
             raise HeinzelError(msg)
         with self._writer() as writer:
+            # A retry after a lost acknowledgement may be late even when the first copy arrived on time.
             if message.message_id in self.facts().written:
                 return False
+            if message.deadline is not None:
+                now = datetime.fromtimestamp(clock(), UTC) if clock else self.crud.clock()
+                if message.deadline <= now:
+                    raise DeadlinePassedError(EXPIRED)
             text = str(without_unseen(message.text)).strip()
             self._keep(writer, message.model_copy(update={"text": text, "written_in": written_in, "turn": None}))
             return True

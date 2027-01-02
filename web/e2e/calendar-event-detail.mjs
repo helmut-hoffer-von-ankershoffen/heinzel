@@ -82,6 +82,42 @@ async function audit(page, sheet) {
   return report.violations.map((item) => `${item.id}: ${item.nodes[0]?.html.slice(0, 120)}`);
 }
 
+/** Deliver the meetings read after a real press on an already visible agenda row. */
+async function pressDuringMeetingsRead(page, where, inline) {
+  const deliver = Promise.withResolvers();
+  await page.route("**/api/org/meetings", async (route) => {
+    await deliver.promise;
+    await route.fulfill({ json: meetings });
+  });
+  await page.addInitScript(() => {
+    window.heinzelDesktop = {
+      menuBar: {
+        post(message) {
+          if (message.type === "meetings") window.receivedMeetings = true;
+        },
+      },
+    };
+  });
+  await page.reload();
+  const row = page.getByRole("button", { name: /Quarterly planning/ });
+  await row.scrollIntoViewIfNeeded();
+  const before = await row.boundingBox();
+  assert.ok(before, where);
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  await page.mouse.down();
+  deliver.resolve();
+  // This message comes from the rendered page, after React has handled the successful read.
+  await page.waitForFunction(() => window.receivedMeetings);
+  const held = await row.boundingBox();
+  assert.ok(held && Math.abs(held.y - before.y) < 1, `${where}: the row moved during the press`);
+  await page.mouse.up();
+  await inline.waitFor();
+  assert.match(await inline.textContent(), /Guests \(5\)/);
+  await page.keyboard.press("Escape");
+  await inline.waitFor({ state: "detached" });
+  await page.getByText("Nothing until the end of tomorrow.", { exact: true }).waitFor();
+}
+
 try {
   for (const [engineName, engine] of [
     ["chromium", chromium],
@@ -176,6 +212,8 @@ try {
           await page.goto(
             `http://127.0.0.1:${address.port}/e2e/meeting-cards.html?surface=window&mode=${mode}&width=650`,
           );
+          // The meetings read grows the card above the agenda from its loading line. Wait for that card before aiming.
+          await page.getByText("Nothing until the end of tomorrow.", { exact: true }).waitFor();
           await page.getByRole("button", { name: /Quarterly planning/ }).click({ timeout: 15000 });
           const inline = page.getByRole("dialog", { name: "Quarterly planning" });
           await inline.waitFor();
@@ -186,6 +224,7 @@ try {
             await page.screenshot({ path: `${shots}/${engineName}-${viewName}-${mode}-window.png`, fullPage: true });
           await page.keyboard.press("Escape");
           await inline.waitFor({ state: "detached" });
+          if (viewName === "desktop" && mode === "light") await pressDuringMeetingsRead(page, where, inline);
           if (pageErrors.length) failures.push(`${where}: page errors ${pageErrors.join(";")}`);
           results.push(where);
           await context.close();

@@ -130,6 +130,9 @@ class HeinzelMessage(BaseModel):
     text: str = Field(description="What it says; empty when its words are lost.")
     at: AwareDatetime = Field(description="When it was written.")
     answers: RequestId | None = Field(default=None, description="The message it answers.")
+    deadline: AwareDatetime | None = Field(
+        default=None, description="Latest time to start work on this message. Empty for an ordinary message."
+    )
     waits: bool = Field(default=False, description="Whether its writer waits for the answer right now.")
     answer_in: str = Field(
         default="", description="The topic its answers belong in, without #; empty: they go to its writer."

@@ -20,8 +20,11 @@ _NO_NOTICE: Final = (
     "one sentence, and that Settings, Notifications turns them on, unless you have said so in this chat."
 )
 _NO_PHONE: Final = (
-    "But hz reaches no phone of your person now, so it comes here on this computer. Don't promise the phone: say so in "
-    "one sentence, and that the Heinzel app on an iPhone or iPad turns push on, unless you have said so in this chat."
+    "But hz reaches no phone now. The report stays in chat and the Mac may show the notice instead. "
+    "Ask your person to open the paired app "
+    "on their iPhone or iPad, allow notifications there and choose Push to this device. Check Push to your devices, "
+    "Push Heinzel notifications "
+    "and Quiet mode under Settings, Notifications."
 )
 
 

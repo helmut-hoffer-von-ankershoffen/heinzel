@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_now",
 ]
 
+import hashlib
 import json
 import re
 import time
@@ -27,19 +28,20 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, override
 
-from pydantic import BeforeValidator, ConfigDict, Field, JsonValue
+from pydantic import AwareDatetime, BeforeValidator, ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._came_through import ELSEWHERE
 from heinzel.modules.heinzel._data_journal import note_heard, note_stranger
 from heinzel.modules.heinzel._job_tools import JobTools
-from heinzel.modules.heinzel._message_journal import MessageFacts, MessageJournal, Written
+from heinzel.modules.heinzel._message_journal import EXPIRED, MessageFacts, MessageJournal, Written
 from heinzel.modules.heinzel._message_models import A_TURN, MAX_TEXT, STEPS, WAIT, Address, HeinzelMessage
 from heinzel.modules.heinzel._message_names import Names, and_so_on
 from heinzel.modules.heinzel._message_road import MessageRoad
 from heinzel.modules.heinzel._message_told import (
     before_it,
+    expired,
     from_a_connector,
     heard_outside,
     mark_of,
@@ -100,6 +102,7 @@ class _Send(_Words):
     to: Annotated[list[str], BeforeValidator(_several)] = Field(default_factory=list[str], max_length=40)
     text: Annotated[str, Field(min_length=1)]
     answers: RequestId | None = None
+    deadline: AwareDatetime | None = None
     answer_in: Annotated[str, Field(max_length=60)] = ""
 
 
@@ -149,6 +152,12 @@ def _schemas(names: Sequence[str], *, wait: bool) -> "list[dict[str, JsonValue]]
                     "description": "What you want to say, as you would to a colleague; its first sentence says what "
                     "it is about, without a subject line. They know nothing of this chat, so say that our person wants "
                     "it, if so, what they want done, and all that is needed for it.",
+                },
+                "deadline": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "For a time-sensitive task sent directly to one Heinzel on another Mac, "
+                    "the last time to start it, with date and UTC offset. It cannot grant permissions.",
                 },
                 "answers": {"type": "string", "description": "The id of the message you answer."},
                 "answer_in": {
@@ -220,6 +229,7 @@ class TalkTools(JobTools):
         self._hinted = False
         self.written_to: list[str] = []
         """Whom the last message went to, for the record of the turn."""
+        self.weather_task = ""
         self.about = ""
         """In a run: its job in the person's words. One that is about nobody else goes without these tools: they would
         cost more than the whole of a small job."""
@@ -333,30 +343,59 @@ class TalkTools(JobTools):
         named = list(dict.fromkeys(map(topics.named, into)))
         return [who for who, _ in topics.followers(named) if who.place != ("", self._session)], named
 
+    def check_observation_topic(self, topic: str) -> None:
+        """Check the requested weather topic against this task's own words.
+
+        Raises:
+            HeinzelError: If the task cannot write to this topic.
+        """
+        if (
+            not self._talks()
+            or not re.fullmatch(r"#[\w-]{1,60}", topic)
+            or not re.search(rf"(?<!\w){re.escape(topic)}(?![\w-])", self.weather_task)
+        ):
+            msg = "Use a #topic named in this task"
+            raise HeinzelError(msg)
+
+    def post_observation(self, topic: str, line: str) -> str:
+        """Publish the checked observation with a stable journal receipt."""
+        self.check_observation_topic(topic)
+        identity = json.dumps([self._session, topic.casefold(), line])
+        key = f"msg-{hashlib.sha256(identity.encode()).hexdigest()[:32]}"
+        return self._deliver(_Send(to=[topic], text=line), key=key)
+
     def _send(self, asked: _Send) -> str:
+        return self._deliver(asked, key="")
+
+    def _deliver(self, asked: _Send, *, key: str) -> str:
         if self._sent >= A_TURN:
             msg = f"You have written {A_TURN} messages in this answer; that is all for now"
             raise HeinzelError(msg)
         wakes, facts = self._wakes(), self._messages.facts()
+        if key and key in facts.written:
+            return "This observation is already in the topic."
         to, topics = self._to(asked, facts)
         answer_in = self._answer_in(asked, to, topics)
         paused = self.others.paused(to) if answer_in else []
         if paused and not (to := [each for each in to if each not in paused]):
             msg = f"Nobody was asked: {and_so_on(map(self.others.of, paused))} is paused by your person"
             raise HeinzelError(msg)
-        self._keeps_the_profile(asked.text, to)
         events = self._crud.repository.control_read(self._session).events
+        mark = mark_of(events, self._turn, wakes.company(self._session), read=self._read_data())
+        self._keeps_private(asked.text, to, private=mark is not None)
         message = self._messages.write(
             self.others.me,
             to,
             asked.text,
+            key=key,
             waits=self._awaits and not topics and not answer_in,
+            deadline=asked.deadline,
             topics=topics,
             answer_in=answer_in,
             own_word=self._own_word(),
             outside=self._outside(),
             answers=asked.answers,
-            mark=mark_of(events, self._turn, wakes.company(self._session), read=self._read_data()),
+            mark=mark,
             turn=self._turn,
         )
         self._sent += 1
@@ -371,11 +410,11 @@ class TalkTools(JobTools):
             return self._asked_into(message, paused)
         return self._answered(message) if self._awaits else self._arrived(message)
 
-    def _keeps_the_profile(self, text: str, to: Sequence[Address]) -> None:
-        """Nothing of the person's private profile goes to a workspace that does not share everything with this one.
+    def _keeps_private(self, text: str, to: Sequence[Address], *, private: bool) -> None:
+        """Keep private reads and the person's profile within their own workspaces.
 
         Raises:
-            HeinzelError: If the text repeats it.
+            HeinzelError: If the turn may repeat private data or the text repeats the profile.
         """
         far, kernel = {each.workspace for each in to if not each.here}, self._kernel
         if not far:
@@ -383,6 +422,9 @@ class TalkTools(JobTools):
         crew = kernel.resolve(MessageRoad).crew() if kernel is not None and kernel.provides(MessageRoad) else ()
         if far <= {each.workspace for each in crew}:
             return
+        if private:
+            msg = "Not sent: this answer may contain private data and can only be shared within your own workspaces."
+            raise HeinzelError(msg)
         if self._repeats(text):
             raise HeinzelError(NOT_SENT)
 
@@ -483,7 +525,9 @@ class TalkTools(JobTools):
         return [
             {
                 "to": self.others.of(each.to),
-                "state": said.get(each.state, each.state),
+                "state": "delivery stopped"
+                if each.over and each.state == "not-delivered-yet"
+                else said.get(each.state, each.state),
                 **({"why": each.why} if each.why else {}),
                 **({"but": _NO_WORD} if each.over and not each.why else {}),
             }
@@ -532,9 +576,20 @@ class TalkTools(JobTools):
     def _hear(self, messages: list[HeinzelMessage]) -> str:
         """Hand messages to the model: they are read then, and what may be in them counts for this turn."""
         company = self._wakes().company(self._session)
-        mine = [each for each in messages if any(to.place == ("", self._session) for to in each.to)]
-        self._messages.read(self._session, [each.message_id for each in mine], self._turn)
-        self._note([each for each in messages if may_read(each, company)])
+        active: list[HeinzelMessage] = []
+        place = ("", self._session)
+        for each in messages:
+            mine = any(to.place == place for to in each.to)
+            if expired(each):
+                if mine:
+                    self._messages.reach(each.message_id, place, "not-delivered", EXPIRED, over=True)
+                continue
+            if mine:
+                self._messages.read(self._session, [each.message_id], self._turn)
+            if may_read(each, company):
+                active.append(each)
+        if active:
+            self._note(active)
         return self._how_to_say_it() + told([row(each, self.others, company=company) for each in messages])
 
     def _how_to_say_it(self) -> str:
@@ -635,7 +690,9 @@ class TalkTools(JobTools):
         return [
             each
             for each, message in read
-            if may_read(message, company) and all(word in message.text.casefold() for word in wanted)
+            if not expired(message)
+            and may_read(message, company)
+            and all(word in message.text.casefold() for word in wanted)
         ]
 
 

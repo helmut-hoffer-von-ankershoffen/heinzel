@@ -185,6 +185,8 @@ def _odd(tree: Part, kernel: "Kernel", names: Mapping[str, str]) -> list[str]:
     Raises:
         HeinzelError: If the whole of it is: then it would never turn.
     """
+    if isinstance(tree, Comparison) and tree.way == "changes":
+        return []  # the previous reading is unknown at setup
     if (cases := _cases(tree, kernel)) is None:
         return []
     groups = list(_groups(tree, 0))

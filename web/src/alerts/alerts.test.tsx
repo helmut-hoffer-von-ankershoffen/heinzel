@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderPage } from "@/test/heinzelPage";
 import { pip, unsaid } from "@/test/jobs";
@@ -13,6 +14,8 @@ import { type AlertsUp, type AlertView, nextLook } from "./queries";
 
 const alert = (more: Partial<AlertView> = {}): AlertView => ({
   alert_id: "alert-1",
+  screen: null,
+  counts: null,
   right_id: "right-1",
   session_id: pip,
   name: "Helmi",
@@ -42,17 +45,28 @@ const second = alert({
 function show(...up: AlertView[]) {
   let now = up;
   let failing = false;
+  let hideTitles = false;
+  const presses: unknown[] = [];
   const answers: { alert_ids: string[]; answer: string }[] = [];
+  // Test the first commit that exposes the page, before deferred effects can catch up.
+  let onShield: (() => void) | undefined;
   const page = {
     ...mockApi({
       "/api/heinzel/alerts": () => {
         if (failing) throw new TypeError("Failed to fetch");
-        return { up: now, next: null, hide_titles: false } satisfies AlertsUp;
+        return { up: now, next: null, hide_titles: hideTitles } satisfies AlertsUp;
+      },
+      "/api/heinzel/press-alert-button": async (request: Request) => {
+        presses.push(await request.clone().json());
+        now = now.map((item) => ({ ...item, counts: { values: [3], version: 1 } }));
+        return { up: now, next: null, hide_titles: hideTitles };
       },
       "/api/heinzel/answer-alerts": async (request: Request) => {
-        const said = (await request.clone().json()) as { alert_ids: string[]; answer: string };
+        const said = (await request.clone().json()) as { alert_ids: string[]; answer: string; also_later?: string[] };
         answers.push(said);
-        now = now.filter((each) => !said.alert_ids.includes(each.alert_id));
+        const ids = [...said.alert_ids, ...(said.also_later ?? [])];
+        if (!ids.every((id) => now.some((each) => each.alert_id === id))) throw new Error("Alert changed");
+        now = now.filter((each) => !ids.includes(each.alert_id));
         return { up: now, next: null };
       },
       "/api/heinzel/end-alert-right": () => {
@@ -64,15 +78,32 @@ function show(...up: AlertView[]) {
     ...renderPage(
       <>
         <button type="button">Under it</button>
-        <AlertScreen />
+        <Profiler
+          id="shield"
+          onRender={() => {
+            if (onShield && screen.queryByTestId("alert-shield")) {
+              onShield();
+              onShield = undefined;
+            }
+          }}
+        >
+          <AlertScreen />
+        </Profiler>
       </>,
     ),
   };
   return {
     ...page,
+    atFirstShield: (probe: () => void) => {
+      onShield = probe;
+    },
     answers,
+    presses,
     come: (...more: AlertView[]) => (now = more),
     fail: (now: boolean) => (failing = now),
+    hideTitles: () => {
+      hideTitles = true;
+    },
   };
 }
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -128,18 +159,103 @@ it("chooses no button and takes no press for the first 700 ms", async () => {
   await waitFor(() => expect(answers).toEqual([{ alert_ids: ["alert-1"], answer: "got-it" }]));
 });
 
+it("offers a ten-minute snooze and no subscription controls on a one-off timer", async () => {
+  const { answers } = show(alert({ key: "timer:focus", title: "Time’s up", line: "Focus time is up", writer: null }));
+  const up = await screenUp();
+  expect(up).toHaveTextContent("Focus time is up");
+  expect(
+    within(up)
+      .getAllByRole("button")
+      .map((each) => each.textContent),
+  ).toEqual(["+10 min", "Got it", "Open"]);
+  await wait(SHIELD_MS);
+  press("+10 min");
+  await waitFor(() => expect(answers).toEqual([{ alert_ids: ["alert-1"], answer: "later" }]));
+});
+
+it("submits a selected snooze only on its own button and resets it with the alert", async () => {
+  const options = { html: "", detail: "<b>Stretch now</b>", choose_snooze: true, show_open: false, counters: [] };
+  const page = show(alert({ alert_id: "one.version", screen: options }));
+  const up = await screenUp();
+  expect(within(up).getByText(options.detail).tagName).toBe("P");
+  expect(within(up).queryByRole("button", { name: "Open" })).toBeNull();
+  const select = () => within(up).getByRole("combobox", { name: "Snooze duration" });
+  expect(select()).toBeDisabled();
+  await wait(SHIELD_MS);
+  fireEvent.change(select(), { target: { value: "30" } });
+  expect(page.answers).toEqual([]);
+  page.come(alert({ alert_id: "two.version", screen: options }));
+  await act(async () => {
+    window.dispatchEvent(new Event("hz:notices"));
+  });
+  await waitFor(() => expect(select()).toHaveValue("10"));
+  expect(select()).toBeDisabled();
+  await wait(SHIELD_MS);
+  fireEvent.change(select(), { target: { value: "5" } });
+  press("Snooze");
+  await waitFor(() => expect(page.answers).toEqual([{ alert_ids: ["two.version"], answer: "later", minutes: 5 }]));
+});
+
+it("contains the report in a scriptless opaque frame and removes it when veiled", async () => {
+  const html = "<table><tr><td>Private total</td></tr></table>";
+  const page = show(
+    alert({ screen: { html, counters: [], detail: "Read the totals", choose_snooze: false, show_open: true } }),
+  );
+  const up = await screenUp();
+  const frame = within(up).getByTitle("#mood");
+  expect(frame).toHaveAttribute("sandbox", "");
+  expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
+  expect(frame.getAttribute("srcdoc")).toContain("default-src 'none'");
+  expect(frame.getAttribute("srcdoc")).toContain(html);
+  expect(within(up).getByText("Read the totals")).toBeVisible();
+  expect(within(up).getByRole("button", { name: "Got it" })).toBeVisible();
+  page.hideTitles();
+  await act(async () => {
+    window.dispatchEvent(new Event("hz:notices"));
+  });
+  await waitFor(() => expect(up.querySelector("iframe")).toBeNull());
+});
+
+it("veils the extra detail and selector when titles are hidden", async () => {
+  const page = show(
+    alert({ screen: { html: "", detail: "Stretch now", choose_snooze: true, show_open: false, counters: [] } }),
+  );
+  const up = await screenUp();
+  expect(within(up).getByText("Stretch now")).toBeVisible();
+  page.hideTitles();
+  await act(async () => {
+    window.dispatchEvent(new Event("hz:notices"));
+  });
+  await waitFor(() => expect(within(up).queryByText("Stretch now")).toBeNull());
+  expect(within(up).queryByRole("combobox")).toBeNull();
+  expect(within(up).queryByText("#mood")).toBeNull();
+  expect(within(up).getByRole("button", { name: "Later" })).toHaveAttribute("aria-disabled", "true");
+});
+
 it("keeps the page under it from the presses right after it closed", async () => {
-  show(alert());
+  const { atFirstShield } = show(alert());
   await screenUp();
+  const under = screen.getByText("Under it");
+  const swallowed = (key: string) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    under.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  let firstKey: boolean | undefined;
+  atFirstShield(() => {
+    firstKey = swallowed("Enter");
+  });
   await wait(SHIELD_MS);
   press("Later");
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(screen.getByTestId("alert-shield")).toBeInTheDocument();
-  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-  screen.getByText("Under it").dispatchEvent(enter);
-  expect(enter.defaultPrevented).toBe(true);
+  expect(firstKey).toBe(true);
+  expect(swallowed("Enter")).toBe(true);
+  expect(swallowed(" ")).toBe(true);
+  expect(swallowed("Tab")).toBe(false);
   await wait(SHIELD_MS);
   expect(screen.queryByTestId("alert-shield")).toBeNull();
+  expect(swallowed("Enter")).toBe(false);
 });
 
 it("opens the place of one and puts the others off, so that they do not cover it", async () => {
@@ -148,9 +264,22 @@ it("opens the place of one and puts the others off, so that they do not cover it
   expect(within(up).getAllByRole("listitem")).toHaveLength(2);
   await wait(SHIELD_MS);
   press("Open: #mood");
-  await waitFor(() => expect(answers.map((each) => each.answer)).toEqual(["later", "open"]));
-  expect(answers[0]?.alert_ids).toEqual(["alert-2"]);
+  await waitFor(() => expect(answers).toEqual([{ alert_ids: ["alert-1"], answer: "open", also_later: ["alert-2"] }]));
   await waitFor(() => expect(router.state.location.pathname).toBe("/heinzel/topic/mood"));
+});
+
+it.each([0, 1])("keeps both alerts and the current page when displayed item %i has changed", async (index) => {
+  const items = [alert(), second];
+  const { answers, come, router } = show(...items);
+  const path = router.state.location.pathname;
+  await screenUp();
+  await wait(SHIELD_MS);
+  come(...items.map((item, i) => (i === index ? { ...item, alert_id: "new.version", title: "Updated" } : item)));
+  press("Open: #mood");
+  await waitFor(() => expect(screen.getByText("Updated")).toBeVisible());
+  expect(answers).toEqual([{ alert_ids: ["alert-1"], answer: "open", also_later: ["alert-2"] }]);
+  expect(within(await screenUp()).getAllByRole("listitem")).toHaveLength(2);
+  expect(router.state.location.pathname).toBe(path);
 });
 
 it("stays the top one when the browser closes it on a second Escape", async () => {
@@ -373,4 +502,40 @@ it("lists on the Heinzel's page what it may bring up, and takes it back there", 
   press("Take it back: New in #mood");
   const left = await screen.findByText("To have an alert again, say so in the chat.");
   await waitFor(() => expect(left).toHaveFocus());
+});
+
+it("adds one on the visible alert only after the shield, without dismissing or snoozing it", async () => {
+  const page = show(
+    alert({
+      screen: {
+        detail: "",
+        show_open: true,
+        choose_snooze: false,
+        html: "",
+        counters: [
+          {
+            label: "Glasses",
+            start: 2,
+            buttons: [
+              { label: "Drink", mode: "add", by: 1 },
+              { label: "Reset", mode: "set", by: 0 },
+            ],
+          },
+        ],
+      },
+      counts: { version: 0, values: [2] },
+    }),
+  );
+  const up = await screenUp();
+  const drink = within(up).getByRole("button", { name: "Drink +1" });
+  expect(within(up).getByRole("button", { name: "Reset =0" })).toBeVisible();
+  fireEvent.click(drink);
+  expect(page.presses).toEqual([]);
+  await wait(SHIELD_MS);
+  fireEvent.click(drink);
+  await waitFor(() => expect(within(up).getByText("3")).toBeVisible());
+  expect(page.presses).toEqual([{ alert_id: "alert-1", counter: 0, button: 0, version: 0 }]);
+  expect(page.answers).toEqual([]);
+  page.hideTitles();
+  await waitFor(() => expect(within(up).queryByText("Glasses")).toBeNull());
 });

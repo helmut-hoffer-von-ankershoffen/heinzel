@@ -1,15 +1,19 @@
 """A Heinzel in one workspace writes to one in another: it is there once, with its marks, and nobody lies about it."""
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
 import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld
-from heinzel.modules.heinzel._between_messages import BetweenRoad, MessageCargo
+from heinzel.modules.heinzel._between_messages import BetweenRoad, MessageCargo, cancel_delivery
 from heinzel.modules.heinzel._between_models import Record
+from heinzel.modules.heinzel._between_rounds import delivery_lock
 from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._message_models import Address, HeinzelMessage, Mark
+from heinzel.modules.heinzel._message_tools import TalkTools
+from heinzel.modules.heinzel._run_files import RunFiles
 from tests.unit.modules.heinzel_between_support import Side, Two, two  # noqa: F401
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -483,3 +487,225 @@ def test_who_lives_here_is_what_the_list_of_all_says_and_only_that_one_is_read(t
         )
         assert here.between.lives_here(those["Helmi"])
         assert {*read} == {those["Helmi"]}
+
+
+@pytest.mark.parametrize("when", ["past", "no-zone"])
+def test_a_deadline_must_name_a_future_instant_and_nothing_is_written_otherwise(pair: Pair, when: str):
+    until = datetime.now(UTC) - timedelta(minutes=1) if when == "past" else datetime.now(UTC).replace(tzinfo=None)
+    with pytest.raises(HeinzelError, match="future deadline"):
+        pair.nele_writes(deadline=until)
+    assert not pair.all(pair.birch)
+    assert not pair.all(pair.larch)
+
+
+def test_one_deadline_cannot_address_several_readers(pair: Pair):
+    also = Address(heinzel=pair.nele, name="Nele")
+    with pytest.raises(HeinzelError, match="directly to one Heinzel"):
+        pair.nele_writes(deadline=datetime.now(UTC) + timedelta(hours=1), also=[also])
+    assert not pair.all(pair.birch)
+
+
+def test_cancel_during_a_visit_does_not_claim_to_have_stopped_delivery(pair: Pair):
+    pair.two.off(pair.larch)
+    key = pair.nele_writes()
+    other = pair.birch.connection.id
+    with (
+        pair.birch.user.local("cli"),
+        delivery_lock(pair.birch.between.store, other),
+        pytest.raises(HeinzelError, match="sending now"),
+    ):
+        cancel_delivery(pair.birch.between, other, key)
+    pair.two.on(pair.larch)
+    pair.two.rounds(4)
+    assert [each.message_id for each in pair.all(pair.larch)] == [key]
+
+
+def test_a_delegation_waiting_for_a_sleeping_mac_expires_before_it_goes(pair: Pair):
+    pair.two.off(pair.larch)
+    until = datetime.now(UTC) + timedelta(hours=1)
+    pair.nele_writes(deadline=until)
+    [queued] = pair.all(pair.birch)
+    assert queued.deadline == until
+    pair.birch.between._cargo._clock = until.timestamp
+    pair.two.on(pair.larch)
+    pair.two.rounds(4)
+    assert not pair.all(pair.larch)
+    state, why, over = pair.far(pair.birch)[0]
+    assert (state, over) == ("not-delivered-yet", True)
+    assert "may already have received" in why
+    assert not pair.woken["larch"].asked
+
+
+def test_a_deadline_survives_the_journal_and_cannot_turn_into_an_ordinary_message(pair: Pair):
+    until = datetime.now(UTC) + timedelta(minutes=5)
+    pair.nele_writes(deadline=until)
+    [message] = pair.all(pair.larch)
+    assert message.deadline == until
+    assert not message.chain.own_word
+    with pair.larch.user.local("cli"):
+        journal = pair.journal(pair.larch)
+        assert not journal.woke(pair.helmi, "late-run", [message.message_id], now=until)
+        assert not journal.facts().news(pair.helmi)
+    pair.two.rounds(3)
+    assert pair.far(pair.birch)[0][0] == "not-delivered"
+
+
+def test_the_recipient_checks_its_own_clock_before_waking(pair: Pair):
+    until = datetime.now(UTC) + timedelta(minutes=5)
+    pair.larch.between._cargo._clock = until.timestamp
+    pair.nele_writes(deadline=until)
+    assert not pair.all(pair.larch)
+    assert not pair.woken["larch"].asked
+    assert pair.far(pair.birch)[0][0] == "not-delivered"
+
+
+def test_stopping_a_queued_delivery_survives_the_other_mac_returning(pair: Pair):
+    pair.two.off(pair.larch)
+    key = pair.nele_writes()
+    with pair.birch.user.local("cli"):
+        cancel_delivery(pair.birch.between, pair.birch.connection.id, key)
+    pair.two.on(pair.larch)
+    pair.two.rounds(4)
+    assert not pair.all(pair.larch)
+    assert not pair.woken["larch"].asked
+    assert pair.far(pair.birch) == [("not-delivered-yet", "Further delivery stopped", True)]
+
+
+def test_a_delivery_cannot_be_cancelled_after_it_arrived(pair: Pair):
+    key = pair.nele_writes()
+    with pair.birch.user.local("cli"), pytest.raises(HeinzelError):
+        cancel_delivery(pair.birch.between, pair.birch.connection.id, key)
+    assert pair.far(pair.birch)[0][0] == "arrived"
+
+
+@pytest.mark.parametrize("stop", ["deadline", "cancel", "delay", "late-retry"])
+def test_a_late_receipt_supersedes_stopped_retries_after_a_lost_answer(pair: Pair, stop: str):
+    real = pair.two.cable.ask
+
+    def loses(address, door, headers, body):
+        pair.two.cable.loses_answers = int(door == "message" and not pair.all(pair.larch))
+        return real(address, door, headers, body)
+
+    pair.two.cable.ask = loses
+    until = datetime.now(UTC) + timedelta(minutes=5)
+    key = pair.nele_writes(deadline=until)
+    assert pair.far(pair.birch)[0][0] == "not-delivered-yet"
+    assert len(pair.all(pair.larch)) == 1
+    cargo = pair.birch.between._cargo
+    if stop == "late-retry":
+        with pair.larch.user.local("cli"):
+            pair.journal(pair.larch).read(pair.helmi, [key], "turn-1")
+        pair.larch.between._cargo._clock = until.timestamp
+        [retry] = cargo.waiting(pair.birch.connection)
+        result = pair.larch.between.take(pair.larch.connection, retry)
+        assert result.fate == "arrived"
+        cargo.took(pair.birch.connection, retry, result)
+        assert pair.far(pair.birch) == [("arrived", "", False)]
+        pair.two.rounds(4)
+        assert pair.far(pair.birch) == [("read", "", False)]
+        assert len(pair.all(pair.larch)) == 1
+        assert pair.woken["larch"].asked == [pair.helmi]
+        return
+    cargo._clock = until.timestamp
+    if stop == "cancel":
+        with pair.birch.user.local("cli"):
+            cancel_delivery(pair.birch.between, pair.birch.connection.id, key)
+    elif stop == "delay":
+        cargo.delayed(pair.birch.connection, "offline")
+    else:
+        cargo.waiting(pair.birch.connection)
+    state, _, over = pair.far(pair.birch)[0]
+    assert (state, over) == ("not-delivered-yet", True)
+    pair.birch.start()
+    pair.birch.between._cargo = pair.birch.between._visits._cargo = MessageCargo(
+        pair.birch.between, lambda: pair.woken["birch"]
+    )
+    with pair.birch.user.local("cli"):
+        assert not pair.journal(pair.birch).outbox()
+    with pair.larch.user.local("cli"):
+        pair.journal(pair.larch).read(pair.helmi, [key], "turn-1")
+    pair.two.rounds(4)
+    assert pair.far(pair.birch) == [("read", "", False)]
+    assert len(pair.all(pair.larch)) == 1
+    assert pair.woken["larch"].asked == [pair.helmi]
+
+
+@pytest.mark.parametrize("where", ["history", "waiting", "read-before"])
+def test_an_active_turn_does_not_receive_a_request_after_its_deadline(pair: Pair, where: str, monkeypatch):
+    until = datetime.now(UTC) + timedelta(minutes=5)
+    key = pair.nele_writes("Count the boxes", deadline=until)
+    [task] = pair.all(pair.larch)
+    [original] = pair.all(pair.birch)
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return until
+
+    monkeypatch.setattr("heinzel.modules.heinzel._message_told.datetime", Later)
+    with pair.larch.user.local("cli"):
+        journal = pair.journal(pair.larch)
+        if where == "read-before":
+            journal.read(pair.helmi, [key], "earlier")
+        active = Mock()
+        active._messages = journal
+        active._session = pair.helmi
+        active._turn = "active"
+        active._how_to_say_it.return_value = ""
+        active.others.wrote.return_value = "Nele"
+        active._hear = lambda items: TalkTools._hear(active, items)
+        if where == "waiting":
+            active._patience = 1.0
+            active._wait.return_value = original, [task]
+            active._reached.return_value = []
+            text = TalkTools._answered(active, original)
+        else:
+            text = active._hear([task])
+        assert "deadline" in text
+        assert "Expired" in text
+        assert task.text not in text
+        active._note.assert_not_called()
+        assert "active" not in journal.facts().heard_by
+        assert not journal.facts().news(pair.helmi)
+        reached = journal.facts().reached[key]["", pair.helmi]
+        assert reached.state == ("read" if where == "read-before" else "not-delivered")
+
+
+def test_a_weather_observation_in_the_shared_log_reaches_a_subscriber_on_a_sleeping_mac_once(pair: Pair):
+    pair.larch.crew.wants[pair.helmi] = ["weather"]
+    pair.two.off(pair.larch)
+    side = pair.birch
+    line = "- 2026-01-03T13:00:00+00:00 · dry → rain"
+    with side.user.local("cli"):
+        for turn in ("run-first", "run-retry"):
+            tools = TalkTools(side.sessions, pair.nele, side.kernel, turn=turn, run=True)
+            tools.weather_task = "Keep Weather.md and post to #weather"
+            tools.about = f"Read #another in your standing role. {tools.weather_task}"
+            log = RunFiles(
+                side.kernel,
+                side.sessions,
+                pair.nele,
+                turn,
+                heard=lambda: None,
+                strangers=lambda: False,
+                private=lambda: False,
+                observations=(line,),
+                check_topic=tools.check_observation_topic,
+                post=tools.post_observation,
+            )
+            with pytest.raises(HeinzelError, match="named in this task"):
+                log.do({"do": "weather", "file": "Other.md", "topic": "#another"})
+            assert "no “Other.md”" in log.do({"do": "read", "file": "Other.md"})
+            log.do({"do": "weather", "file": "Weather.md", "topic": "#weather"})
+            assert log.do({"do": "read", "file": "Weather.md"}).count(line) == 1
+        with pytest.raises(HeinzelError, match="named in this task"):
+            tools.post_observation("#another", line)
+    assert len(pair.all(side)) == 1
+    BetweenRoad(side.between).nudge()
+    side.round()
+    assert not pair.all(pair.larch)
+    pair.two.on(pair.larch)
+    pair.two.rounds(4)
+    [came] = pair.all(pair.larch)
+    assert (came.text, came.topics) == (line, ["weather"])
+    assert pair.woken["larch"].asked == [pair.helmi]

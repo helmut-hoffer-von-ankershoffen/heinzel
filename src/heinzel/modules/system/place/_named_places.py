@@ -107,6 +107,14 @@ class NamedPlaceService(NamedPlaces):
         return self._look(kept, now).stands(place, km)
 
     @override
+    def measured_distance(self, place: str) -> tuple[float, datetime] | None:
+        if self._shut():
+            return None
+        now = self.clock()
+        kept = self._file.read(now)
+        return self._look(kept, now).measured_distance(place)
+
+    @override
     def crossed(self, place: str, after: datetime) -> list[Crossed]:
         """What a device told of this place after a moment, the oldest first by its own time."""
         if self._shut():
@@ -595,6 +603,13 @@ class _Look:
         self._kept, self._now, self._fix = kept, now, fix
         self.key, self.teller, self.told = key, teller, told
         self.kind = _KIND.get(teller.screen, "") if teller is not None else ""
+
+    def measured_distance(self, place: str) -> tuple[float, datetime] | None:
+        """Distance from an observed position, independent of crossings and their bounds."""
+        its = self._kept.one(place)
+        if its is None or self._fix is None or self._fix.at > self._now:
+            return None
+        return kilometres(self._fix.point, (its.place.latitude, its.place.longitude)), self._fix.at
 
     def stands(self, place: str, km: float | None = None) -> Standing:
         """To a line around a place, or without `km` to the place itself, which has a band."""

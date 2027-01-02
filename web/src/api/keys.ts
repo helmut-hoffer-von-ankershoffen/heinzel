@@ -156,6 +156,7 @@ export const keys = {
     /** Whether any Heinzel may run commands here, and what runs. */
     commandsOfAll: ["heinzel", "commands"],
     /** What it wrote to others and got from them in the last `days`. */
+    allCrewMessages: ["heinzel", "messages"] as const,
     crewMessages: (session: string, days: number, newest: Part) =>
       ["heinzel", "messages", session, days, newest] as const,
     /** A chat by its days and sections, as of its newest message. */

@@ -519,6 +519,7 @@ function EventRow({
       <button
         type="button"
         aria-pressed={chosen}
+        data-calendar-event=""
         data-look={meeting ? look : undefined}
         className={cn(
           "flex min-h-11 min-w-0 flex-1 gap-3 rounded-md p-2 text-left",

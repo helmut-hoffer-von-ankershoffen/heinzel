@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._between_neighbours",
     "heinzel.modules.heinzel._message_journal",
 ]
@@ -23,21 +24,33 @@ from typing import Annotated, Final, Literal, Protocol, Self, override
 from pydantic import AwareDatetime, Field, ValidationError, model_validator
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel import _between_rounds, _message_journal
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._between_models import MOST_PEOPLE, MOST_TAGS, Record, Tag, Taken, Wire
 from heinzel.modules.heinzel._between_neighbours import only_a_name
 from heinzel.modules.heinzel._between_store import Connection
 from heinzel.modules.heinzel._message_journal import MessageJournal
-from heinzel.modules.heinzel._message_models import MAX_TEXT, Address, HeinzelMessage, Mark, MessageChain, Reached
+from heinzel.modules.heinzel._message_models import (
+    MAX_TEXT,
+    Address,
+    HeinzelMessage,
+    Mark,
+    MessageChain,
+    Reached,
+    State,
+)
 from heinzel.modules.heinzel._message_road import MessageRoad
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.spec._model import BaseModel
 from heinzel.spec._text import clean_text
 
+TIMED: Final = "timed-message"
+"""A separate record kind prevents an older recipient from ignoring a deadline."""
 WRITTEN: Final = "message"
 """A record that is a message; its id is the message's own."""
 REACHED: Final = "reached"
 """A record that says how far a message has come with one of its readers."""
+DEADLINE_STOP: Final = "Delivery stopped at the deadline. The other Mac may already have received it."
 GIVES_UP: Final = timedelta(days=14)
 NEW: Final = timedelta(minutes=10)
 """So long what was written into a topic elsewhere is news for whoever follows it here."""
@@ -65,6 +78,7 @@ class Text(Wire):
     also: Annotated[list[One], Field(max_length=MOST_PEOPLE)]
     text: Annotated[str, Field(min_length=1, max_length=MAX_TEXT)]
     at: AwareDatetime
+    deadline: AwareDatetime | None = None
     answers: RequestId | None
     waits: bool
     chain: MessageChain
@@ -88,7 +102,7 @@ class Told(Wire):
 
     message: RequestId
     heinzel: SessionId
-    state: Literal["arrived", "read"]
+    state: Literal["arrived", "read", "not-delivered"]
     at: AwareDatetime
     why: Annotated[str, Field(max_length=1_000)]
     over: bool
@@ -136,7 +150,14 @@ class MessageCargo:
         """The messages for that workspace, and how far its own have come here, oldest first."""
         with self._between.as_owner(connection.id):
             journal = self._journal
-            waits = {each.message_id: each for each in journal.outbox()}
+            waits: dict[str, HeinzelMessage] = {}
+            now = datetime.fromtimestamp(self._clock(), UTC)
+            for each in journal.outbox():
+                if each.deadline is not None and each.deadline <= now:
+                    for reader in _open(each, connection):
+                        journal.reach(each.message_id, reader.place, "not-delivered-yet", DEADLINE_STOP, over=True)
+                else:
+                    waits[each.message_id] = each
             carry = {each.message_id: each for each in self._to_carry(journal, connection)}
             every = sorted((waits | carry).values(), key=lambda each: each.at)
             packed = [self._packed(connection, each, topic=each.message_id in carry) for each in every]
@@ -158,7 +179,7 @@ class MessageCargo:
             not (to or topic)
             or not message.text
             or kind == "ended"
-            or ((kind == "update" or message.topics) and not everything)
+            or ((kind == "update" or message.topics or message.mark is not None) and not everything)
         ):
             return None
         # A workspace that gets only what is handed over hears of nobody it was not told of.
@@ -170,6 +191,7 @@ class MessageCargo:
             also=also,
             text=message.text,
             at=message.at,
+            deadline=message.deadline,
             answers=message.answers,
             waits=message.waits,
             chain=message.chain,
@@ -178,16 +200,18 @@ class MessageCargo:
             answer_in=message.answer_in or None if everything else None,  # no topic reaches a workspace at work
         )
         # An older hz knows neither of them.
-        without = {name for name in ("topics", "answer_in") if not getattr(text, name)}
+        without = {name for name in ("topics", "answer_in", "deadline") if not getattr(text, name)}
         body = text.model_dump(mode="json", exclude=without)
-        return Record(id=message.message_id, kind=WRITTEN, made=message.at.timestamp(), body=body)
+        return Record(
+            id=message.message_id, kind=TIMED if message.deadline else WRITTEN, made=message.at.timestamp(), body=body
+        )
 
     @staticmethod
     def _told(message: str, reached: Reached) -> Record:
         told = Told(
             message=message,
             heinzel=reached.to.heinzel,
-            state="read" if reached.state == "read" else "arrived",
+            state=reached.state if reached.state in ("read", "not-delivered") else "arrived",
             at=reached.at,
             why=reached.why[:1_000],
             over=reached.over,
@@ -227,7 +251,11 @@ class MessageCargo:
         self._each(
             connection,
             lambda message: (
-                f"{connection.name} was not there for {GIVES_UP.days} days" if now - message.at > GIVES_UP else None
+                DEADLINE_STOP
+                if message.deadline is not None and now >= message.deadline
+                else f"{connection.name} was not there for {GIVES_UP.days} days"
+                if now - message.at > GIVES_UP
+                else None
             ),
             why,
         )
@@ -244,7 +272,8 @@ class MessageCargo:
                 never = over(message)
                 for each in _open(message, connection):
                     if never is not None:
-                        journal.reach(message.message_id, each.place, "not-delivered", never, over=True)
+                        state: State = "not-delivered-yet" if never == DEADLINE_STOP else "not-delivered"
+                        journal.reach(message.message_id, each.place, state, never, over=True)
                     else:
                         journal.reach(message.message_id, each.place, "not-delivered-yet", why)
 
@@ -253,8 +282,11 @@ class MessageCargo:
     def take(self, connection: Connection, record: Record) -> Taken:
         """Keep it, once for each id. The caller has checked who sent it, and is nobody who could press anything."""
         try:
-            if record.kind == WRITTEN:
-                return self._receive(connection, record.id, _careful(_read(Text, record), record))
+            if record.kind in {WRITTEN, TIMED}:
+                text = _careful(_read(Text, record), record)
+                if (record.kind == TIMED) != (text.deadline is not None):
+                    return Taken(id=record.id, fate="refused", why=UNREADABLE)
+                return self._receive(connection, record.id, text)
             if record.kind == REACHED:
                 return self._reached(connection, record.id, _read(Told, record))
         except ValidationError:
@@ -292,14 +324,17 @@ class MessageCargo:
             at=at,
             answers=text.answers,
             waits=text.waits,
+            deadline=text.deadline,
             # From a workspace at work nothing is the person's own word here, whatever it says.
-            chain=text.chain if own else text.chain.model_copy(update={"own_word": False, "outside": True}),
+            chain=_incoming_chain(text, own=own),
             mark=text.mark,
             topics=text.topics,
             answer_in=text.answer_in or "" if own else "",
         )
         try:
-            new = self._journal.receive(message)
+            new = self._journal.receive(message, clock=self._clock)
+        except _message_journal.DeadlinePassedError:
+            return Taken(id=message_id, fate="refused", why=_message_journal.EXPIRED)
         except HeinzelError:
             return Taken(id=message_id, fate="refused", why="These two have written to each other often enough for now")
         if new and said_there:
@@ -333,8 +368,53 @@ class MessageCargo:
     def _reached(self, connection: Connection, record: str, told: Told) -> Taken:
         """Only for a message that was written here and is for that workspace; anything else changes nothing."""
         why = _reason(connection, clean_text(told.why))
-        self._journal.reach(told.message, (connection.id, told.heinzel), told.state, why, over=told.over)
+        place = (connection.id, told.heinzel)
+        if told.state == "not-delivered":
+            facts = self._journal.facts()
+            written = facts.written.get(told.message)
+            before = facts.reached.get(told.message, {}).get(place)
+            if (
+                not written
+                or not written.event.data.get("deadline")
+                or not before
+                or before.state == "read"
+                or not told.over
+                or told.why != _message_journal.EXPIRED
+            ):
+                return Taken(id=record, fate="refused", why=UNREADABLE)
+            why = _message_journal.EXPIRED
+        self._journal.reach(told.message, place, told.state, why, over=told.over)
         return Taken(id=record, fate="arrived")
+
+
+def _incoming_chain(text: Text, *, own: bool) -> MessageChain:
+    # A request to do work is never its sender's authority to act on this Mac.
+    if not own:
+        return text.chain.model_copy(update={"own_word": False, "outside": True})
+    return text.chain if text.deadline is None else text.chain.model_copy(update={"own_word": False})
+
+
+def cancel_delivery(between: Between, connection: str, message: str) -> None:
+    """Stop delivery while waiting for a Mac, serialized with the actual handover.
+
+    Raises:
+        HeinzelError: If delivery is already under way or this message no longer waits for this Mac.
+    """
+    peer = between.store.connection(connection)
+    if peer is not None and peer.joined:
+        with _between_rounds.delivery_lock(between.store, peer.id, wait=False), between.as_owner(peer.id):
+            journal = MessageJournal(between.sessions)
+            for item in journal.outbox():
+                if item.message_id != message or item.kind != "message" or item.topics:
+                    continue
+                pending = _open(item, peer)
+                if not pending:
+                    break
+                for reader in pending:
+                    journal.reach(message, reader.place, "not-delivered-yet", "Further delivery stopped", over=True)
+                return
+    msg = "This message is no longer waiting for that Mac"
+    raise HeinzelError(msg)
 
 
 def _careful(text: Text, record: Record) -> Text:
@@ -365,7 +445,7 @@ def _open(message: HeinzelMessage, connection: Connection) -> list[Address]:
     return [
         each.to
         for each in message.reached
-        if each.to.workspace == connection.id and each.state in {"sent", "not-delivered-yet"}
+        if not each.over and each.to.workspace == connection.id and each.state in {"sent", "not-delivered-yet"}
     ]
 
 
@@ -423,4 +503,4 @@ class BetweenRoad(MessageRoad):
         self._between.rounds.nudge()
 
 
-__all__ = ["BetweenRoad", "MessageCargo"]
+__all__ = ["BetweenRoad", "MessageCargo", "cancel_delivery"]

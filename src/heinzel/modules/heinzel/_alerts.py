@@ -28,7 +28,8 @@ from urllib.parse import quote
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, Kernel, ModuleSettings, Notice, NoticeKind, Notifications, SessionEvent
-from heinzel.modules.heinzel._alert_board import LATER, OLD, AlertBoard, Up, joined
+from heinzel.modules.heinzel._alert_board import LATER, OLD, AlertBoard, Board, Up, joined
+from heinzel.modules.heinzel._alert_controls import MAX_COUNT, AlertCounts, AlertScreenOptions, SnoozeMinutes
 from heinzel.modules.heinzel._alert_models import (
     MAX_LINE,
     MAX_RIGHTS,
@@ -98,6 +99,25 @@ def _inside(text: str) -> str:
     return text.translate({0x201C: "\u2018", 0x201D: "\u2019", 0x22: "'"})
 
 
+def _layout(screen: AlertScreenOptions) -> str:
+    """Changing the sound or snooze options does not change the counters."""
+    return _id(screen.model_dump_json(include={"counters"}))
+
+
+def _counts(each: Up, right: StandingRight) -> AlertCounts | None:
+    if not right.screen or not right.screen.counters:
+        return None
+    if each.layout == _layout(right.screen) and each.counts is not None:
+        return each.counts
+    return AlertCounts(values=[counter.start for counter in right.screen.counters])
+
+
+def _screen_id(each: Up, right: StandingRight) -> str:
+    """An old screen cannot submit a choice to a replacement, a later round or a changed set of controls."""
+    version = _id(f"{each.round}:{right.revision}:{each.alert.model_dump_json()}")
+    return f"{each.alert_id}.{version}"
+
+
 def standing_rights(events: Iterable[SessionEvent]) -> dict[str, SessionEvent]:
     """The newest record of each right that stands, the oldest first; none is left once the Heinzel moved."""
     found = dict[str, SessionEvent]()
@@ -145,7 +165,7 @@ class Alerts:
         standing = {} if is_retired(events) else standing_rights(events)
         for of, event in standing.items():
             if (right := self._read(heinzel, event)) is not None:
-                found.append(StandingRight(**right.model_dump(), right_id=of, since=event.ts))
+                found.append(StandingRight(**right.model_dump(), right_id=of, since=event.ts, revision=event.seq))
         return AlertRights(session_id=heinzel, rights=found)
 
     def allow(  # noqa: PLR0913 - the thing, its words, and what makes it the person's own word
@@ -190,6 +210,11 @@ class Alerts:
             if is_retired(events):
                 msg = "This Heinzel is retired; restore it first"
                 raise HeinzelError(msg)
+            if right.key.startswith("timer:") and any(
+                event.kind == ALERT_ENDED and event.data.get("right_id") == _id(right.key) for event in events
+            ):
+                msg = "This timer already ended"
+                raise HeinzelError(msg)
             there = standing_rights(events)
             before = self._read(heinzel, there.get(_id(right.key)))
             until = before.awake_until if before is not None else None
@@ -198,7 +223,9 @@ class Alerts:
                 # A caller that tried again a moment later begins nothing anew.
                 until = until if until is not None and timedelta(0) <= new - until < timedelta(minutes=1) else new
             loud = before is not None and before.with_sound if with_sound is None else with_sound is True
-            right = right.model_copy(update={"awake_until": until, "with_sound": loud})
+            right = right.model_copy(
+                update={"awake_until": until, "with_sound": loud, "screen": before.screen if before else None}
+            )
             if right == before:
                 return right
             if _id(right.key) not in there and len(there) >= MAX_RIGHTS:
@@ -226,6 +253,31 @@ class Alerts:
                 raise HeinzelError(msg)
             if right.with_sound is not on:
                 self._keep(writer, right.model_copy(update={"with_sound": on}), author)
+
+    def screen_entries(self, heinzel: str) -> list[str]:
+        """Only host identifiers, kinds and times reach the tool, never words from a right or another writer."""
+        return [
+            f"{right.right_id}.{_id(f'{heinzel}:{right.revision}')} "
+            f"{'Timer' if right.key.startswith('timer:') else 'Alert'} ({right.since:%Y-%m-%d %H:%M %z})"
+            for right in self.rights(heinzel).rights
+        ]
+
+    def set_screen(self, heinzel: str, entry: str, screen: AlertScreenOptions, author: Author) -> None:
+        """Change only the presentation of a standing right in this session.
+
+        Raises:
+            HeinzelError: If the right has ended or belongs to a different Heinzel.
+        """
+        right_id, _, version = entry.partition(".")
+        with self._crud.repository.control_writer(heinzel) as writer:
+            events = self._crud.repository.control_read(heinzel).events
+            event = standing_rights(events).get(right_id)
+            right = None if is_retired(events) else self._read(heinzel, event)
+            if right is None or event is None or version != _id(f"{heinzel}:{event.seq}"):
+                msg = "This alert changed; list its screen again"
+                raise HeinzelError(msg)
+            if right.screen != screen:
+                self._keep(writer, right.model_copy(update={"screen": screen}), author)
 
     def end(self, heinzel: str, key: str, author: Author = THE_PERSON) -> None:
         """Take the word back; one that is gone already changes nothing. Anybody may: it only makes things quieter."""
@@ -266,6 +318,38 @@ class Alerts:
 
     # The screen -------------------------------------------------------------------------------------------------------
 
+    def set_timer(  # noqa: PLR0913, PLR0917 - a single, typed request and the time it refers to
+        self, session: str, turn: str, due: datetime, title: str, line: str, what: str
+    ) -> None:
+        """Keep exactly one deadline for this request, across retries and restarts.
+
+        Raises:
+            OSError: If its record could not be saved.
+            HeinzelError: If the timer cannot be set or its owner already took it back.
+        """
+        key = f"timer:{_id(turn)}"
+        profile = self._crud.snapshot(session, limit=1)
+        alert = Alert(
+            session_id=session,
+            name=profile.name,
+            appearance=profile.appearance,
+            key=key,
+            title=title,
+            line=_plain(line, MAX_LINE),
+            opens="chat",
+            at=due,
+        )
+        # A specific elapsed duration is an instruction about this one moment, including across midnight.
+        self.allow(session, key, what, watched=True, stranger=False, at_night=True, author=Author(turn=turn))
+        try:
+            with self.board.changed(self._clock()) as board:
+                if any((item.alert.session_id, item.alert.key) == (session, key) for item in board.alerts):
+                    return
+                board.add_timer(alert)
+        except (OSError, HeinzelError):
+            self.end(session, key)
+            raise
+
     def alert(  # noqa: PLR0913 - the contract's own arguments
         self,
         heinzel: str,
@@ -288,6 +372,8 @@ class Alerts:
         Raises:
             HeinzelError: If there is no title, or `opens` is no place in hz.
         """
+        if key.strip().startswith("timer:"):
+            return "no right"  # only the original deadline, never another caller
         right = next((each for each in self.allowed(heinzel) if each.key == key.strip()), None)
         if right is None:
             return "no right"
@@ -346,7 +432,8 @@ class Alerts:
     def _tell(self, alert: Alert, key: str, *, order: str | None, outside: bool = False) -> Notice | None:
         """The notice beside the screen, for the phone and for when no page is open: hz's own words only."""
         notices = self._kernel.resolve(Notifications)
-        emitter(notices, order=order, with_sound=self._rings(alert))(
+        place = "both" if alert.key.startswith("timer:") else None
+        emitter(notices, order=order, with_sound=self._rings(alert), where=place)(
             NoticeKind.HEINZEL,
             alert.title if outside else alert.name,
             alert.line if outside else f"{alert.name} has something for you.",
@@ -375,7 +462,13 @@ class Alerts:
             right = next((right for right in rights[each.alert.session_id] if right.key == each.alert.key), None)
             if right is not None:
                 more = {"route": route_of(each.alert), "notice": each.notice}
-                named = {"alert_id": each.alert_id, "right_id": right.right_id, "what": right.what}
+                named = {
+                    "alert_id": _screen_id(each, right),
+                    "right_id": right.right_id,
+                    "what": right.what,
+                    "screen": right.screen,
+                    "counts": _counts(each, right),
+                }
                 found.append(AlertView.model_validate(each.alert.model_dump() | named | more))
         return AlertsUp(up=found, next=board.next_look(now), hide_titles=self._hides_titles())
 
@@ -386,19 +479,114 @@ class Alerts:
         except (HeinzelError, OSError, ValueError):
             return True  # not known: say only who has something
 
-    def answer(self, ids: Collection[str], answer: Answer) -> AlertsUp:
-        """Take alerts off the screen; with `later` they are back in ten minutes, also in the quiet hours."""
-        now, keys = self._clock(), list[str]()
+    def press(self, identity: str, counter: int, button: int, version: int) -> AlertsUp:
+        """Press a visible counter button once. Keep the alert and its notice up.
+
+        Raises:
+            HeinzelError: If the displayed alert, controls or values are stale or the button is unavailable.
+        """
+        now = self._clock()
         with self.board.changed(now) as board:
-            for each in board.up(now):
-                if each.alert_id not in ids:
-                    continue
+            each = next((item for item in board.up(now) if item.alert_id == identity.partition(".")[0]), None)
+            if each is None:
+                msg = "This alert changed; look again"
+                raise HeinzelError(msg)
+            right = self._check_press(each, identity, None)
+            counts = _counts(each, right)
+            if (
+                counts is None
+                or counts.version != version
+                or not right.screen
+                or not 0 <= counter < len(right.screen.counters)
+                or not 0 <= button < len(right.screen.counters[counter].buttons)
+            ):
+                msg = "This counter changed; look again"
+                raise HeinzelError(msg)
+            selected = right.screen.counters[counter].buttons[button]
+            value = (counts.values[counter] if selected.mode == "add" else 0) + selected.by
+            if abs(value) > MAX_COUNT:
+                msg = "That number would be too large"
+                raise HeinzelError(msg)
+            values = counts.values.copy()
+            values[counter] = value
+            each.counts = AlertCounts(values=values, version=version + 1)
+            each.layout = _layout(right.screen)
+        return self.up()
+
+    def _check_press(self, each: Up, identity: str, minutes: SnoozeMinutes | None) -> StandingRight:
+        right = next((r for r in self.rights(each.alert.session_id).rights if r.key == each.alert.key), None)
+        if right is None or identity != _screen_id(each, right):
+            msg = "This alert changed; look again"
+            raise HeinzelError(msg)
+        if minutes is not None and not (right.screen and right.screen.choose_snooze):
+            msg = "This alert has no snooze selector"
+            raise HeinzelError(msg)
+        return right
+
+    def _pressed(
+        self, visible: list[Up], actions: dict[str, Answer], minutes: SnoozeMinutes | None
+    ) -> list[tuple[Up, Answer]]:
+        """Resolve the entire displayed selection under the board lock before changing any item.
+
+        Raises:
+            HeinzelError: If any requested alert has gone or changed.
+        """
+        by_id = {each.alert_id: each for each in visible}
+        selection = list[tuple[Up, Answer]]()
+        for identity, action in actions.items():
+            each = by_id.get(identity.partition(".")[0])
+            if each is None:
+                msg = "This alert changed; look again"
+                raise HeinzelError(msg)
+            self._check_press(each, identity, minutes)
+            selection.append((each, action))
+        return selection
+
+    def answer(
+        self,
+        ids: Collection[str],
+        answer: Answer,
+        minutes: SnoozeMinutes | None = None,
+        *,
+        also_later: Collection[str] = (),
+    ) -> AlertsUp:
+        """Take alerts off the screen or put them off for the selected duration (ten minutes by default).
+
+        Raises:
+            HeinzelError: If a displayed alert is stale or the requested action was not offered.
+        """
+        if minutes is not None and (len(ids) != 1 or answer != "later" or minutes not in (5, 10, 15, 30)):
+            msg = "Choose a snooze duration on one alert"
+            raise HeinzelError(msg)
+        actions: dict[str, Answer] = dict.fromkeys(ids, answer)
+        actions.update((identity, "later") for identity in also_later)
+        if (
+            (not ids and answer == "open")
+            or len(actions) != len(ids) + len(also_later)
+            or (also_later and (len(ids) != 1 or answer != "open"))
+        ):
+            msg = "Open one alert and put only its displayed siblings off"
+            raise HeinzelError(msg)
+        now, keys = self._clock(), list[str]()
+        ended = list[Alert]()
+        with self.board.changed(now) as board:
+            for each, action in self._pressed(board.up(now), actions, minutes):
                 keys.append(each.notice_key)
-                if answer == "later":
-                    each.comes, each.round, each.notice = now + LATER, each.round + 1, None
+                if action == "later":
+                    each.comes, each.round, each.notice = (
+                        now + (timedelta(minutes=minutes) if minutes else LATER),
+                        each.round + 1,
+                        None,
+                    )
+                    if each.timer:
+                        each.settled = False  # even a snooze must still be allowed at the new deadline
                 else:
                     each.answered = now
+                    if each.timer:
+                        ended.append(each.alert)
         self._withdraw(keys)
+        for alert in ended:
+            self.end(alert.session_id, alert.key)
         return self.up()
 
     def come_back(self) -> int:
@@ -409,18 +597,52 @@ class Alerts:
         now = self._clock()
         if not self.board.path.exists():
             return 0
-        ended = {each.alert_id for each in self.board.read().waiting() if self._has_ended(each.alert)}
+        waiting = self.board.read().waiting()
+        ended = {each.alert_id for each in waiting if self._has_ended(each.alert)}
         with self.board.changed(now) as board:
             gone = board.drop(lambda each: each.alert_id in ended)
+            expired = board.drop(lambda item: item.timer and now - item.comes > OLD)
+            finished = [item.alert for item in expired]
+            fired = self._start_due(board, now, finished)
             due = [each for each in board.up(now) if each.notice is None]
         self._withdraw(each.notice_key for each in gone)
+        for alert in finished:
+            self.end(alert.session_id, alert.key)
         for each in due:
             notice = self._tell(each.alert, each.notice_key, order=_order(each))
             with self.board.changed(now) as board:
                 for back in board.up(now):
                     if (back.alert_id, back.round) == (each.alert_id, each.round):
                         back.notice, back.shown_from = notice.id if notice is not None else "", now
-        return len(due)
+        return fired + len(due)
+
+    def _start_due(self, board: Board, now: datetime, finished: list[Alert]) -> int:
+        """Activate timers once under the board lock, keeping the original identifier across a crash."""
+        fired = 0
+        for item in board.waiting():
+            if not item.timer or item.settled or item.comes > now:
+                continue
+            # Settle once under the board lock. The stable notice key also covers a crash before the save.
+            if not any(r.key == item.alert.key for r in self.allowed(item.alert.session_id)):
+                board.alerts.remove(item)
+                continue
+            notices = self._kernel.resolve(Notifications)
+            if not notices.enabled(NoticeKind.HEINZEL):
+                if not notices.switched_off(NoticeKind.HEINZEL):
+                    continue  # unreadable settings authorize nothing; retry on the next tick
+                board.alerts.remove(item)
+                finished.append(item.alert)
+                continue
+            notice = self._tell(item.alert, item.notice_key, order=_order(item))
+            if notice is None:
+                continue  # interrupted write or unavailable read; the stable key deduplicates retries
+            if not notice.popup:
+                board.alerts.remove(item)
+                finished.append(item.alert)
+                continue
+            board.settle(item.alert_id, notice.due, notice.id)
+            fired += 1
+        return fired
 
     def _has_ended(self, alert: Alert) -> bool:
         """Whether the right it came up with is gone; not when that can't be read now."""

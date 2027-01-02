@@ -59,10 +59,14 @@ function OwnCards(props: Readonly<{ variant: Variant }>) {
 
 const TONE = { ink: "text-foreground", warn: "text-warn" } as const;
 
+export function MeetingCardsLoading() {
+  return <p className="text-sm text-muted-foreground">{t("calendar.loading")}</p>;
+}
+
 function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
   const { query, now, offline } = state;
   const cards = state.cards;
-  if (query.isPending) return <p className="text-sm text-muted-foreground">{t("calendar.loading")}</p>;
+  if (query.isPending) return <MeetingCardsLoading />;
   // Never "Loading" for good: a failed or late answer says why, and the next refresh tries again.
   if (!cards) return <p className="text-sm">{query.error?.message || t("calendar.unavailable")}</p>;
   if (cards.problem)
