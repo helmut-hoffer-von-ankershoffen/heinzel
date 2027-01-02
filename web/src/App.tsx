@@ -28,6 +28,7 @@ import { Home } from "@/pages/Home";
 import { Assets, AssetTypes } from "@/pages/Inventory";
 import { OrgChart, Team } from "@/pages/Organisation";
 import { NotFound, Profile } from "@/pages/Profile";
+import { WorkflowSource } from "@/pages/workflow/WorkflowSource";
 import { InstalledPage } from "@/plugins/Views";
 import { isRemoteWorkspace, RemoteWorkspaceSignIn, Splash, SplashGone } from "@/splash/Splash";
 import { TopicPage } from "@/topics/TopicPage";
@@ -57,6 +58,7 @@ export const routes: RouteObject[] = [
       { path: "heinzel/topic/:topic", element: <TopicPage /> },
       { path: "heinzel/:id", element: <HeinzelPage /> },
       { path: "contracts", element: <Contracts /> },
+      { path: "contracts/source/:workspace/:session/:kind/:record/:started?", element: <WorkflowSource /> },
       { path: "contracts/:name", element: <Contract /> },
       { path: "graph", element: <GraphView /> },
       { path: "org", element: <OrgChart /> },

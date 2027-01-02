@@ -8,7 +8,7 @@ import { useDrawn } from "./drawn";
 import { left } from "./left";
 import { MadePage } from "./MadePage";
 import { NativeAlone } from "./NativeLook";
-import { type Made, type Size, useMadeValue } from "./queries";
+import { type Made, madeId, type Size, useMadeValue } from "./queries";
 
 type Widget = Parameters<typeof WidgetBody>[0]["widget"];
 
@@ -16,9 +16,10 @@ type Shows<Kind extends Made["artifact"]["shows"]["kind"]> = Extract<Made["artif
 
 const FIGURE: Record<Size, string> = { small: "text-4xl", medium: "text-6xl", wide: "text-7xl" };
 
-function RandomFigure({ artifact, shows }: { artifact: Made["artifact"]; shows: Shows<"random"> }) {
+function RandomFigure({ made, shows }: { made: Made; shows: Shows<"random"> }) {
+  const { artifact } = made;
   const { size } = artifact;
-  const [value, again] = useDrawn(artifact.artifact_id, shows.low, shows.high, artifact.every);
+  const [value, again] = useDrawn(madeId(made), shows.low, shows.high, made.artifact.every);
   return (
     <Button
       variant="ghost"
@@ -58,7 +59,7 @@ export function MadeFigure({ made }: { made: Made }) {
     <>
       <h3 className="min-h-7 pr-10 text-xs text-muted-foreground wrap-anywhere">{artifact.title}</h3>
       {shows.kind === "random" ? (
-        <RandomFigure artifact={artifact} shows={shows} />
+        <RandomFigure made={made} shows={shows} />
       ) : (
         <CountdownFigure until={shows.until} size={size} />
       )}
@@ -70,13 +71,14 @@ export function MadeFigure({ made }: { made: Made }) {
 function ReadFigure({ made }: { made: Made }) {
   const { data, error, isPending } = useMadeValue(made);
   const problem = data?.problem || (error && !data ? t("made.unread") : "");
-  const { shows } = made.artifact;
+  const { artifact } = made;
+  const { shows } = artifact;
   if (shows.kind === "page" && !shows.html && !shows.script) return <NativeAlone made={made} />;
   if (shows.kind === "page" && !problem)
     return (
       <>
         <h3 className="min-h-7 pr-10 text-xs text-muted-foreground wrap-anywhere">{made.artifact.title}</h3>
-        <MadePage key={made.saved_at} made={made} />
+        <MadePage key={JSON.stringify([made.session_id, artifact.artifact_id, made.saved_at])} made={made} />
       </>
     );
   if (data?.widget && !problem)
@@ -97,13 +99,13 @@ function ReadFigure({ made }: { made: Made }) {
 export function MadeValue({ made }: { made: Made }) {
   const { artifact } = made;
   const { shows } = artifact;
-  if (shows.kind === "random") return <DrawnValue artifact={artifact} shows={shows} />;
+  if (shows.kind === "random") return <DrawnValue made={made} shows={shows} />;
   if (shows.kind === "countdown") return <LeftValue until={shows.until} />;
   return <ReadValue made={made} />;
 }
 
-function DrawnValue({ artifact, shows }: { artifact: Made["artifact"]; shows: Shows<"random"> }) {
-  return useDrawn(artifact.artifact_id, shows.low, shows.high, artifact.every)[0];
+function DrawnValue({ made, shows }: { made: Made; shows: Shows<"random"> }) {
+  return useDrawn(madeId(made), shows.low, shows.high, made.artifact.every)[0];
 }
 
 function LeftValue({ until }: { until: string }) {
