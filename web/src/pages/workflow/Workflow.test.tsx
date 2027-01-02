@@ -41,20 +41,20 @@ const playbooks: SchemaPlaybookList = {
   ],
 };
 
+const reportCandidate = {
+  asset: "weekly-report",
+  hint: "documents.read",
+  playbook: "teamwork",
+  ref: "doc-123",
+  title: "Payments weekly report",
+  url: "https://docs.example.com/doc-123",
+} satisfies SchemaDiscovery["candidates"][number];
+
 const discovery: SchemaDiscovery = {
   playbooks: ["teamwork"],
   problems: [],
   next: [],
-  candidates: [
-    {
-      asset: "weekly-report",
-      hint: "documents.read",
-      playbook: "teamwork",
-      ref: "doc-123",
-      title: "Payments weekly report",
-      url: "https://docs.example.com/doc-123",
-    },
-  ],
+  candidates: [reportCandidate],
 };
 
 const capabilities: SchemaCapabilityReport = {
@@ -120,8 +120,10 @@ describe("the Workflow screen", () => {
     mockApi({ ...shell, "/api/heinzel/list": noContracts, "/api/heinzel/graph": emptyGraph });
     const { container } = renderAt("/contracts");
     expect(await screen.findByText("Your workflow starts with a contract")).toBeInTheDocument();
+    expect(screen.queryByText(/suggested contracts?\./i)).not.toBeInTheDocument();
     expect(screen.getByText("hz heinzel new weekly-digest")).toBeInTheDocument();
     expect(screen.getByText("hz system plugin search --text playbook")).toBeInTheDocument();
+    expect(screen.getByText("hz system capability list")).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -137,9 +139,36 @@ describe("the Workflow screen", () => {
     expect(await screen.findByRole("button", { name: /^weekly-report.*, Suggested contract$/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^team-project.*, Artifact type$/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^tracker.*, System$/ })).toBeInTheDocument();
-    expect(screen.getByText(/1 templates your playbooks suggest/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Contract graph" })).toBeInTheDocument();
+    expect(screen.getByText("1 suggested contract. Select its dashed node for the command.")).toBeInTheDocument();
+    expect(screen.queryByText("Select a node for details and available commands.")).not.toBeInTheDocument();
     expect(screen.queryByText("Your workflow starts with a contract")).not.toBeInTheDocument();
     await expectAccessible(container);
+  });
+
+  it("counts multiple suggested contracts with one instruction", async () => {
+    mockApi({
+      ...shell,
+      "/api/heinzel/list": noContracts,
+      "/api/heinzel/graph": emptyGraph,
+      "/api/heinzel/playbooks": {
+        ...playbooks,
+        playbooks: playbooks.playbooks.map((playbook) => ({
+          ...playbook,
+          templates: [
+            ...playbook.templates,
+            {
+              template: "teamwork:project-update",
+              command: "hz heinzel new project-update --template teamwork:project-update",
+              assets: ["team-project"],
+              keeps: [],
+            },
+          ],
+        })),
+      },
+    });
+    renderAt("/contracts");
+    expect(await screen.findByText("2 suggested contracts. Select a dashed node for its command.")).toBeInTheDocument();
   });
 
   it("adds discovered assets after Discover, and only then", async () => {
@@ -158,7 +187,26 @@ describe("the Workflow screen", () => {
     expect(
       await screen.findByRole("button", { name: /^Payments weekly report.*, Discovered artifact$/ }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Discovery found 1 candidates/)).toBeInTheDocument();
+    expect(screen.getByText("Found 1 candidate.")).toBeInTheDocument();
+  });
+
+  it.each([
+    { candidates: [], message: "No candidates found." },
+    {
+      candidates: [reportCandidate, { ...reportCandidate, ref: "doc-456" }],
+      message: "Found 2 candidates.",
+    },
+  ])("reports discovery results as '$message'", async ({ candidates, message }) => {
+    mockApi({
+      ...shell,
+      "/api/heinzel/list": noContracts,
+      "/api/heinzel/graph": emptyGraph,
+      "/api/heinzel/playbooks": playbooks,
+      "/api/heinzel/discover": { ...discovery, candidates },
+    });
+    renderAt("/contracts");
+    await userEvent.click(screen.getByRole("button", { name: "Discover" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 
   it("says so when discovery fails, and keeps the graph", async () => {
@@ -202,6 +250,7 @@ describe("the Workflow screen", () => {
     mockApi({ ...shell, "/api/heinzel/graph": graph });
     renderAt("/contracts");
     fireEvent.click(await screen.findByRole("button", { name: /^Weekly digest.*, Contract$/ }));
+    expect(screen.getByText("Select a node for details and available commands.")).toBeInTheDocument();
     const panel = await screen.findByRole("complementary", { name: "Weekly digest" });
     expect(within(panel).getByText("hz heinzel show me:weekly-digest")).toBeInTheDocument();
     expect(within(panel).getByRole("link", { name: "Open the contract" })).toHaveAttribute(
