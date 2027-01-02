@@ -24,6 +24,10 @@ _HTML = _names(
 )
 _SVG = _names("svg g rect circle ellipse line polyline polygon path text tspan title desc")
 _VOID = frozenset({"br", "hr", "img", "col", "meta"})
+# Both halves of a container come from this fixed vocabulary. Never echo a supplied closing tag.
+_ELEMENTS = {tag: tag for tag in (_HTML | _SVG) - {"html", "head"}}
+_ELEMENTS["body"] = "div"
+_END = {tag: "</" + name + ">" for tag, name in _ELEMENTS.items() if tag not in _VOID}
 _ATTRS = _names(
     "class id title lang dir alt role aria-label width height colspan rowspan scope value min max datetime "
     "viewbox d x y x1 y1 x2 y2 cx cy r rx ry dx dy points fill stroke stroke-width stroke-linecap "
@@ -123,8 +127,8 @@ class _Fragment(HTMLParser):
                 fields += f' src="{source}"'
             else:
                 fields += _attribute(name, value or "")
-        if tag not in {"html", "head"}:
-            self.parts.append(f"<{'div' if tag == 'body' else tag}{fields}>")
+        if tag in _ELEMENTS:
+            self.parts.append(f"<{_ELEMENTS[tag]}{fields}>")
         if tag not in _VOID:
             self.stack.append(tag)
 
@@ -133,8 +137,8 @@ class _Fragment(HTMLParser):
         if tag not in _VOID:
             if not self.stack or self.stack.pop() != tag:
                 raise ValueError(_ERROR)
-            if tag not in {"html", "head"}:
-                self.parts.append(f"</{'div' if tag == 'body' else tag}>")
+            if tag in _END:
+                self.parts.append(_END[tag])
 
     @override
     def handle_data(self, data: str) -> None:
