@@ -17,7 +17,6 @@ __lazy_modules__ = [
 
 import contextlib
 import fcntl
-import json
 import logging
 import os
 import select
@@ -28,10 +27,11 @@ from collections.abc import Callable, Generator, Sequence
 from functools import partial
 from http import HTTPStatus
 from pathlib import Path
-from typing import Final, Literal, Protocol
+from typing import Final, Literal, Protocol, cast
 
 from packaging.version import InvalidVersion, Version
 from pydantic import JsonValue, ValidationError
+from pydantic_core import from_json
 
 from heinzel import HeinzelError, __version__
 from heinzel.kernel._logging import get_logger, log_event
@@ -174,10 +174,7 @@ class UnreadableError(SaidNoError):
 
     def __init__(self, name: str, body: bytes) -> None:
         """`body`: the answer, which may still say which hz wrote it."""
-        theirs = ""
-        with contextlib.suppress(ValueError, TypeError, AttributeError, RecursionError):
-            said = json.loads(body).get("hz")
-            theirs = said[:40] if isinstance(said, str) else ""  # a deep list takes seconds to write out
+        theirs = (_answer_text(body, "hz") or "")[:40]
         super().__init__(HTTPStatus.UNPROCESSABLE_ENTITY, which_to_update(name, theirs))
 
 
@@ -192,12 +189,20 @@ def which_to_update(name: str, theirs: str, ours: str = __version__) -> str:
     return f"Update hz on {name}" if there < here else f"Update hz here; {name} has a newer one"
 
 
+def _answer_text(body: bytes, field: str) -> str | None:
+    # Use the same nesting limit as the wire models, even when only reading a diagnostic.
+    try:
+        answer: object = from_json(body)
+    except ValueError:
+        return None
+    if isinstance(answer, dict) and isinstance(said := cast("dict[str, object]", answer).get(field), str):
+        return said
+    return None
+
+
 def _why(body: bytes) -> str:
-    with contextlib.suppress(ValueError, KeyError, TypeError, RecursionError):
-        said = json.loads(body)["error"]
-        if isinstance(said, str):
-            return said[:200]
-    return "It said no"
+    said = _answer_text(body, "error")
+    return "It said no" if said is None else said[:200]
 
 
 class Visits:

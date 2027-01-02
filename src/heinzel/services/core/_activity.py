@@ -17,6 +17,7 @@ import os
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Callable, Generator, Mapping
 from datetime import UTC, datetime
 from importlib.metadata import entry_points
@@ -25,7 +26,7 @@ from types import TracebackType
 from typing import Protocol
 
 from heinzel.services.core import _activity_recorder as recorder
-from heinzel.services.core._activity_clock import EstimatedClock, ThreadClock, thread_clock
+from heinzel.services.core._activity_clock import EstimatedClock, LinuxClock, ThreadClock, thread_clock
 from heinzel.services.core._activity_ring import Ring
 from heinzel.services.core._activity_store import (
     own_peak_rss_mb,
@@ -295,6 +296,7 @@ class Sampler:
         self.recorder = SamplingRecorder(lambda key, seconds: self.ring.credit(self._monotonic(), key, seconds))
         self._keys: dict[Label, BucketKey] = {}
         self._last: dict[int, float] = {}
+        self._threads: weakref.WeakValueDictionary[int, threading.Thread] = weakref.WeakValueDictionary()
         self._ticked = False
         self._own_ident: int | None = None
         self._own_start = 0.0
@@ -313,6 +315,16 @@ class Sampler:
             key = self._keys[label] = BucketKey(*label)
         return key
 
+    def _cpu_delta(self, ident: int, cpu: float, worker: threading.Thread | None) -> float:
+        # The OS and Python can both recycle ids. Only the same living thread owns its baseline.
+        if worker is not None and self._threads.get(ident) is not worker:
+            self._last.pop(ident, None)
+            self._threads[ident] = worker
+        # A thread first seen after the first sample started since the last one.
+        last = self._last.get(ident, 0.0 if self._ticked else cpu)
+        self._last[ident] = cpu
+        return cpu - last
+
     def tick(self) -> None:
         """Take one sample: each thread's CPU time since the last one, charged to its label or its stack."""
         now = self._monotonic()
@@ -320,6 +332,7 @@ class Sampler:
         process_delta = max(0.0, process - self._last_process)
         covered = max(0.0, now - self._last_tick)
         self._last_process, self._last_tick = process, now
+        linux = self.clock.reader() if isinstance(self.clock, LinuxClock) else None
         frames = self._frames()
         labels, heads = self.recorder.labels, self.recorder.heads
         work: list[tuple[BucketKey, HeadName | None, float]] = []
@@ -340,17 +353,15 @@ class Sampler:
                 if label is not None or not _waiting(frame):
                     busy.append((self._key(label) if label else attribute(frame, self._plugins), heads.get(ident)))
                 continue
-            cpu = self.clock.cpu(ident)
+            cpu = linux(ident) if linux is not None else self.clock.cpu(ident)
             if cpu is None:
                 continue
-            # A thread first seen after the first sample started since the last one: all its time is from now.
-            last = self._last.get(ident, 0.0 if self._ticked else None)
-            self._last[ident] = cpu
-            if last is None or cpu <= last:
+            delta = self._cpu_delta(ident, cpu, linux.threads[ident] if linux is not None else None)
+            if delta <= 0:
                 continue
             key = self._key(label) if label is not None else attribute(frame, self._plugins)
-            attributed += cpu - last
-            work.append((key, heads.get(ident), cpu - last))
+            attributed += delta
+            work.append((key, heads.get(ident), delta))
         for ident in self._last.keys() - frames.keys():
             del self._last[ident]
         if busy:

@@ -46,9 +46,10 @@ shares measure CPU rather than wall time.
   Unlabelled threads, including the asyncio loop, are attributed by walking their current frames to the first `heinzel`
   or plugin module, of which only the module name is kept. Time no thread explains is `native/unattributed`; the
   sampler's own time is its own bucket.
-- Per-thread CPU clocks: on Linux through `time.pthread_getcpuclockid`; on macOS, where the standard library has no
-  such call and psutil returns thread indexes rather than thread ids, through `ctypes` (`pthread_mach_thread_np` and
-  `thread_info`). When the clock is unavailable the shares are scaled to the process CPU and marked `estimated`.
+- Per-thread CPU clocks: on Linux through `clock_gettime` with a numeric thread ID. A thread can exit between
+  samples, making its POSIX handle unsafe to read. On macOS psutil returns thread indexes, so hz uses `ctypes`
+  (`pthread_mach_thread_np` and `thread_info`). When the clock is unavailable the shares are scaled to the process CPU
+  and marked `estimated`. On Linux, threads outside the Python thread registry contribute to `native/unattributed`.
 - Scheduled jobs are children: the supervisor credits each child's process-tree CPU to that job's bucket.
 - Results are kept in a ring of ten-second slots (one hour), at most 32 buckets per slot and 256 names. Each
   long-lived process writes its own owner-only snapshot under the state folder; one-shot CLI runs are not sampled.
